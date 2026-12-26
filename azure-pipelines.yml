@@ -4,12 +4,18 @@
 # https://docs.microsoft.com/vsts/pipelines/languages/dotnet-core
 
 pool:
-  vmImage: 'Ubuntu 16.04'
+  vmImage: 'ubuntu-latest'
 
 variables:
   buildConfiguration: 'Release'
 
 steps:
+- task: UseDotNet@2
+  displayName: 'Install .NET SDK 11'
+  inputs:
+    packageType: 'sdk'
+    version: '11.x'
+
 - script: npm install
   displayName: 'npm install'
   workingDirectory: './src/AccountGoWeb'
