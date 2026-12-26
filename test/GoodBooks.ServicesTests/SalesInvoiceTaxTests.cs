@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using AutoMapper;
 using Core.Data;
@@ -20,19 +21,19 @@ namespace GoodBooks.ServicesTests
         private readonly Mock<ITaxService> taxes = new Mock<ITaxService>();
 
         [Theory]
-        [InlineData(350, 15, 0, 51.10, 416.10)]
-        [InlineData(350, 0, 0, 49, 399)]
-        [InlineData(350, 15, 10, 46.20, 376.20)]
-        [InlineData(0, 15, 0, 2.10, 17.10)]
+        [InlineData(350, 15, 0, "51.10", "416.10")]
+        [InlineData(350, 0, 0, "49", "399")]
+        [InlineData(350, 15, 10, "46.20", "376.20")]
+        [InlineData(0, 15, 0, "2.10", "17.10")]
         public void ComputeSalesInvoiceTaxes_ExclusivePrices_TaxesDiscountedItemsAndShipping(
-            decimal amount, decimal shipping, decimal discount, decimal expectedTax, decimal expectedTotal)
+            decimal amount, decimal shipping, decimal discount, string expectedTax, string expectedTotal)
         {
             taxes.Setup(s => s.GetCustomerTaxes(9)).Returns(new[] { new Tax { Id = 1, Rate = 14 } });
             var invoice = Invoice(amount, shipping, discount);
 
             var tax = Financial().ComputeSalesInvoiceTaxes(invoice).Sum(t => t.Value);
 
-            Assert.Equal(expectedTax, tax);
+            Assert.Equal(decimal.Parse(expectedTax, CultureInfo.InvariantCulture), tax);
             var dto = new global::Dto.Sales.SalesInvoice
             {
                 Shipping = shipping, TotalTax = tax,
@@ -41,7 +42,7 @@ namespace GoodBooks.ServicesTests
                     new() { Quantity = 1, Amount = amount, Discount = discount }
                 }
             };
-            Assert.Equal(expectedTotal, dto.TotalInvoice);
+            Assert.Equal(decimal.Parse(expectedTotal, CultureInfo.InvariantCulture), dto.TotalInvoice);
         }
 
         [Fact]

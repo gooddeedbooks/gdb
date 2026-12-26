@@ -14,17 +14,17 @@ var sqlServer = builder.AddSqlServer("gdb-sql-server")
 //     .AddDatabase("gdb-db");
 
 // read environment variable for connection string
-var apiService = builder.AddProject<Projects.Api>("api")
+var apiService = builder.AddDotnetProject("api", "../Api/Api.csproj")
         .WithReference(sqlServer)
         .WithHttpEndpoint(port: 8001, name: "api-http")
         .WaitFor(sqlServer);
 
-builder.AddProject<Projects.AccountGoWeb>("mvc")
+builder.AddDotnetProject("mvc", "../AccountGoWeb/AccountGoWeb.csproj")
         .WithHttpEndpoint(port: 8000, name: "mvc-http")
         .WithReference(apiService)
         .WaitFor(apiService);
 
-builder.AddProject<Projects.MigrationService>("migrations")
+builder.AddDotnetProject("migrations", "../MigrationService/MigrationService.csproj")
     .WithReference(sqlServer)
     .WaitFor(sqlServer);
 

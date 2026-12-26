@@ -19,7 +19,7 @@ jobs:
       - name: Set up .NET Core
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.x'
+          dotnet-version: '11.x'
           
       - name: Install dotnet aspire workload
         run: |
@@ -44,7 +44,7 @@ jobs:
       - name: dotnet publish API
         run: |
           echo "++++ Publishing API..."
-          dotnet publish ./src/Api/Api.csproj -f net10.0 -c Release -o "${{runner.temp}}/api"
+          dotnet publish ./src/Api/Api.csproj -f net11.0 -c Release -o "${{runner.temp}}/api"
 
       - name: Upload API artifact
         uses: actions/upload-artifact@v4
