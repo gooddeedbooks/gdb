@@ -5,28 +5,30 @@
 
 <div class="sales-order-invoices">
     <div class="toolbar-actions mb-3">
-        @if (PaymentMode)
-        {
-            <button class="btn btn-primary" type="button"
-                    @onclick="ReceivePaymentForSelectedInvoice"
-                    disabled="@(selectedInvoice is null)"
-                    title="Record a payment against the selected invoice">
-                <i class="fas fa-hand-holding-usd" aria-hidden="true"></i> Receive Payment
-            </button>
-        }
-        else
-        {
-            <button class="btn btn-primary" type="button" @onclick="AddInvoice">
-                <i class="fas fa-plus" aria-hidden="true"></i> New Invoice
-            </button>
+        <button class="btn btn-primary" type="button" @onclick="AddInvoice">
+            <i class="fas fa-plus" aria-hidden="true"></i> New Invoice
+        </button>
 
-            <button class="btn btn-primary" type="button"
-                    @onclick="EditSelectedInvoice"
-                    disabled="@(selectedInvoice is null || selectedInvoice.Posted)"
-                    title="@(selectedInvoice?.Posted == true ? "Posted invoices cannot be edited." : "Edit the selected invoice")">
-                <i class="fas fa-pen" aria-hidden="true"></i> Edit Invoice
-            </button>
-        }
+        <button class="btn btn-primary" type="button"
+                @onclick="EditSelectedInvoice"
+                disabled="@(selectedInvoice is null || selectedInvoice.Posted || isPosting)"
+                title="@(selectedInvoice?.Posted == true ? "Posted invoices cannot be edited." : "Edit the selected invoice")">
+            <i class="fas fa-pen" aria-hidden="true"></i> Edit Invoice
+        </button>
+
+        <button class="btn btn-primary" type="button"
+                @onclick="PostSelectedInvoice"
+                disabled="@(selectedInvoice is null || selectedInvoice.Posted || isPosting)"
+                title="@(selectedInvoice?.Posted == true ? "This invoice is already posted." : "Post the selected draft invoice to the general ledger")">
+            <i class="fas fa-check" aria-hidden="true"></i> @(isPosting ? "Posting..." : "Post Invoice")
+        </button>
+
+        <button class="btn btn-primary" type="button"
+                @onclick="ReceivePaymentForSelectedInvoice"
+                disabled="@(selectedInvoice is null)"
+                title="Record a payment against the selected invoice">
+            <i class="fas fa-hand-holding-usd" aria-hidden="true"></i> Receive Payment
+        </button>
     </div>
 
     @if (isLoading)
@@ -39,6 +41,14 @@
     }
     else
     {
+        @if (!string.IsNullOrWhiteSpace(actionErrorMessage))
+        {
+            <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                @actionErrorMessage
+                <button type="button" class="btn-close" aria-label="Close" @onclick="() => actionErrorMessage = null"></button>
+            </div>
+        }
+
         <div class="invoice-filters">
             <select class="form-select form-control-themed" aria-label="Filter by customer"
                     @bind="customerFilter" @bind:after="ClearHiddenSelection">
@@ -114,16 +124,12 @@
 
 @code {
     /// <summary>
-    /// When true, the list is used on Customer Payments: the toolbar and double-click
-    /// record a payment for the invoice instead of editing it.
-    /// </summary>
-    [Parameter]
-    public bool PaymentMode { get; set; }
-
     private List<OutstandingInvoiceDto> invoices = new();
     private OutstandingInvoiceDto? selectedInvoice;
     private string? errorMessage;
+    private string? actionErrorMessage;
     private bool isLoading = true;
+    private bool isPosting;
     private int customerFilter;
     private string sortBy = nameof(OutstandingInvoiceDto.InvoiceDate);
     private bool sortAscending = true;
@@ -176,8 +182,11 @@
 
     private string GetSortIndicator(string column) => sortBy != column ? string.Empty : sortAscending ? "↓" : "↑";
 
-    private void SelectInvoice(OutstandingInvoiceDto invoice) =>
+    private void SelectInvoice(OutstandingInvoiceDto invoice)
+    {
         selectedInvoice = selectedInvoice?.Id == invoice.Id ? null : invoice;
+        actionErrorMessage = null;
+    }
 
     private void ClearHiddenSelection()
     {
@@ -193,6 +202,83 @@
             Navigation.NavigateTo($"/Sales/EditSalesInvoice?id={selectedInvoice.Id}", forceLoad: true);
     }
 
+    private async Task PostSelectedInvoice()
+    {
+        if (isPosting || selectedInvoice is not { Posted: false })
+            return;
+
+        var invoiceToPost = selectedInvoice;
+        var invoiceId = invoiceToPost.Id;
+        var postedSuccessfully = false;
+        isPosting = true;
+        actionErrorMessage = null;
+
+        try
+        {
+            var invoiceResponse = await Http.GetAsync($"{baseApiUrl}sales/SalesInvoice?id={invoiceId}");
+            if (!invoiceResponse.IsSuccessStatusCode)
+            {
+                actionErrorMessage = $"Unable to load invoice for posting. Status: {invoiceResponse.StatusCode}. " +
+                    await invoiceResponse.Content.ReadAsStringAsync();
+                return;
+            }
+
+            var invoice = await invoiceResponse.Content.ReadFromJsonAsync<Dto.Sales.SalesInvoice>();
+            if (invoice is null)
+            {
+                actionErrorMessage = "Unable to load invoice details for posting.";
+                return;
+            }
+
+            var postResponse = await Http.PostAsJsonAsync($"{baseApiUrl}sales/PostSalesInvoice", invoice);
+            if (!postResponse.IsSuccessStatusCode)
+            {
+                actionErrorMessage = $"Failed to post invoice. Status: {postResponse.StatusCode}. " +
+                    await postResponse.Content.ReadAsStringAsync();
+                return;
+            }
+
+            postedSuccessfully = true;
+            invoiceToPost.Posted = true;
+
+            var refreshResponse = await Http.GetAsync($"{baseApiUrl}sales/OutstandingInvoices");
+            if (!refreshResponse.IsSuccessStatusCode)
+            {
+                actionErrorMessage = $"Invoice posted successfully, but the outstanding invoice list could not be refreshed. " +
+                    $"Status: {refreshResponse.StatusCode}.";
+                return;
+            }
+
+            var refreshedInvoices = await refreshResponse.Content.ReadFromJsonAsync<List<OutstandingInvoiceDto>>()
+                ?? throw new System.Text.Json.JsonException("The invoice list response was empty.");
+            var selectedId = selectedInvoice?.Id;
+            invoices = refreshedInvoices;
+            selectedInvoice = invoices.FirstOrDefault(x => x.Id == selectedId);
+        }
+        catch (HttpRequestException ex)
+        {
+            actionErrorMessage = postedSuccessfully
+                ? $"Invoice posted successfully, but the outstanding invoice list could not be refreshed: {ex.Message}"
+                : $"Unable to post invoice: {ex.Message}";
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            actionErrorMessage = postedSuccessfully
+                ? $"Invoice posted successfully, but the outstanding invoice list could not be refreshed: {ex.Message}"
+                : $"Unable to post invoice: {ex.Message}";
+        }
+        catch (TaskCanceledException ex)
+        {
+            actionErrorMessage = postedSuccessfully
+                ? $"Invoice posted successfully, but the outstanding invoice list could not be refreshed: {ex.Message}"
+                : $"Unable to post invoice: {ex.Message}";
+        }
+        finally
+        {
+            isPosting = false;
+        }
+    }
+
     private void ReceivePaymentForSelectedInvoice()
     {
         if (selectedInvoice is not null)
@@ -202,9 +288,6 @@
     private void OpenInvoice(OutstandingInvoiceDto invoice)
     {
         selectedInvoice = invoice;
-        if (PaymentMode)
-            ReceivePaymentForSelectedInvoice();
-        else
-            EditSelectedInvoice();
+        EditSelectedInvoice();
     }
 }

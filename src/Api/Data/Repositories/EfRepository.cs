@@ -103,7 +103,8 @@ namespace Api.Data
             //    throw fail;
             //}
             catch (Exception ex) {
-                _logger.LogError(ex.Message);
+                _logger.LogError(ex, "Failed to insert {EntityType}.", typeof(T).Name);
+                throw;
             }
         }
 

@@ -1,4 +1,5 @@
 using Api.Controllers;
+using Core.Domain;
 using Core.Domain.Sales;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,6 +17,22 @@ namespace GoodBooks.ServicesTests
     public class SalesOrderEditingTests
     {
         private readonly Mock<ISalesService> sales = new Mock<ISalesService>();
+
+        [Fact]
+        public void Customers_ReturnsCustomerPaymentTermDefaults()
+        {
+            sales.Setup(service => service.GetCustomers()).Returns(new[]
+            {
+                new Customer { Id = 1, Party = new Party { Name = "First" }, PrimaryContact = new Contact(), PaymentTermId = 3 },
+                new Customer { Id = 2, Party = new Party { Name = "Second" }, PrimaryContact = new Contact() }
+            });
+
+            var result = Assert.IsType<ObjectResult>(Controller().Customers());
+            var customers = Assert.IsAssignableFrom<IList<global::Dto.Sales.Customer>>(result.Value);
+
+            Assert.Equal(3, customers.Single(customer => customer.Id == 1).PaymentTermId);
+            Assert.Null(customers.Single(customer => customer.Id == 2).PaymentTermId);
+        }
 
         [Fact]
         public void SaveSalesOrder_ExistingOrder_UpdatesOriginalAndRetainsDistinctNewLines()

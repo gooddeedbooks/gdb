@@ -29,7 +29,18 @@
                 <div class="col-sm-6">
                     <div class="d-flex align-items-center mb-2">
                         <div class="flex-shrink-0 me-2 text-nowrap min-w-80px">No</div>
-                        <div class="flex-grow-1">@vendor.No</div>
+                        <div class="flex-grow-1">@(vendor.Id > 0 ? vendor.No : "Assigned on save")</div>
+                    </div>
+                    <div class="d-flex align-items-center mb-2">
+                        <div class="flex-shrink-0 me-2 text-nowrap min-w-80px">Type</div>
+                        <div class="flex-grow-1">
+                            <InputSelect @bind-Value="vendor.VendorType" class="form-control" disabled="@(!isEditMode)">
+                                <option value="">Select...</option>
+                                <option value="Company">Company</option>
+                                <option value="Individual">Individual</option>
+                            </InputSelect>
+                            <ValidationMessage For="@(() => vendor.VendorType)" />
+                        </div>
                     </div>
                     <div class="d-flex align-items-center mb-2">
                         <div class="flex-shrink-0 me-2 text-nowrap min-w-80px">Name</div>
@@ -149,10 +160,34 @@
                 </div>
                 <div class="col-sm-6">
                     <div class="d-flex align-items-center mb-2">
+                        <div class="flex-shrink-0 me-2 text-nowrap min-w-100px">Country</div>
+                        <div class="flex-grow-1">
+                            <InputSelect @bind-Value="vendor.Country" @bind-Value:after="CountryChanged"
+                                         class="form-control" disabled="@(!isEditMode)">
+                                <option value="">Select country...</option>
+                                @if (!string.IsNullOrEmpty(vendor.Country) && vendor.Country != "Canada" && vendor.Country != "USA")
+                                {
+                                    <option value="@vendor.Country">@vendor.Country</option>
+                                }
+                                <option value="Canada">Canada</option>
+                                <option value="USA">USA</option>
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center mb-2">
                         <div class="flex-shrink-0 me-2 text-nowrap min-w-100px">Province</div>
                         <div class="flex-grow-1">
-                            <InputText @bind-Value="vendor.Province" class="form-control" placeholder="Province ..."
-                                       disabled="@(!isEditMode)" />
+                            <InputSelect @bind-Value="vendor.Province" class="form-control" disabled="@(!isEditMode)">
+                                <option value="">Select province or state...</option>
+                                @if (!string.IsNullOrEmpty(vendor.Province) && !ProvinceOptions.Any(p => p.Code == vendor.Province))
+                                {
+                                    <option value="@vendor.Province">@vendor.Province</option>
+                                }
+                                @foreach (var province in ProvinceOptions)
+                                {
+                                    <option value="@province.Code">@province.Name</option>
+                                }
+                            </InputSelect>
                         </div>
                     </div>
                     <div class="d-flex align-items-center mb-2">
@@ -162,98 +197,30 @@
                                        disabled="@(!isEditMode)" />
                         </div>
                     </div>
-                    <div class="d-flex align-items-center mb-2">
-                        <div class="flex-shrink-0 me-2 text-nowrap min-w-100px">Country</div>
-                        <div class="flex-grow-1">
-                            <InputText @bind-Value="vendor.Country" class="form-control" placeholder="Country ..."
-                                       disabled="@(!isEditMode)" />
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
 
-        @* Invoicing Section *@
+        @* GL Codes Section *@
         <div class="card">
             <div class="card-header">
-                <a data-bs-toggle="collapse" href="#invoicing"><i class="fas fa-align-justify"></i></a> Invoicing
+                <a data-bs-toggle="collapse" href="#gl-codes"><i class="fas fa-align-justify"></i></a> GL Codes
             </div>
-            <div class="card-body collapse show row" id="invoicing">
+            <div class="card-body collapse show row" id="gl-codes">
                 <div class="col-sm-6">
                     <div class="d-flex align-items-center mb-2">
-                        <div class="flex-shrink-0 me-2 text-nowrap min-w-130px">Accounts Payable</div>
-                        <div class="flex-grow-1">
-                            <input type="text" value="@GetAccountsPayableDisplay()" class="form-control" disabled readonly />
-                        </div>
-                    </div>
-                    <div class="d-flex align-items-center mb-2">
-                        <div class="flex-shrink-0 me-2 text-nowrap min-w-130px">Purchase</div>
+                        <div class="flex-shrink-0 me-2 text-nowrap min-w-130px">GL Code</div>
                         <div class="flex-grow-1">
                             <InputSelect @bind-Value="vendor.PurchaseAccountId" class="form-control"
                                 disabled="@(!isEditMode)">
                                 <option value="">Select...</option>
-                                @foreach (var account in accounts)
+                                @if (vendor.PurchaseAccountId > 0 && !glAccounts.Any(a => a.Id == vendor.PurchaseAccountId))
                                 {
-                                    <option value="@account.Value">@account.Text</option>
+                                    <option value="@vendor.PurchaseAccountId" disabled>Previously selected account (unavailable)</option>
                                 }
-                            </InputSelect>
-                        </div>
-                    </div>
-                    <div class="d-flex align-items-center mb-2">
-                        <div class="flex-shrink-0 me-2 text-nowrap min-w-130px">Discount</div>
-                        <div class="flex-grow-1">
-                            <InputNumber @bind-Value="vendor.DiscountPercentage" class="form-control"
-                                         placeholder="Discount %" min="0" max="100" step="0.01"
-                                         disabled="@(!isEditMode)" />
-                        </div>
-                    </div>
-                </div>
-                <div class="col-sm-6">
-                    <div class="d-flex align-items-center mb-2">
-                        <div class="flex-shrink-0 me-2 text-nowrap min-w-100px">Tax Group</div>
-                        <div class="flex-grow-1">
-                            <InputSelect @bind-Value="vendor.TaxGroupId" class="form-control" disabled="@(!isEditMode)">
-                                <option value="">Select...</option>
-                                @foreach (var taxGroup in taxGroups)
+                                @foreach (var account in glAccounts)
                                 {
-                                    <option value="@taxGroup.Value">@taxGroup.Text</option>
-                                }
-                            </InputSelect>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        @* Payment Section *@
-        <div class="card">
-            <div class="card-header">
-                <a data-bs-toggle="collapse" href="#payment"><i class="fas fa-align-justify"></i></a> Payment
-            </div>
-            <div class="card-body collapse show row" id="payment">
-                <div class="col-sm-6">
-                    <div class="d-flex align-items-center mb-2">
-                        <div class="flex-shrink-0 me-2 text-nowrap min-w-130px">Payment Term</div>
-                        <div class="flex-grow-1">
-                            <InputSelect @bind-Value="vendor.PaymentTermId" class="form-control"
-                                disabled="@(!isEditMode)">
-                                <option value="">Select...</option>
-                                @foreach (var term in paymentTerms)
-                                {
-                                    <option value="@term.Value">@term.Text</option>
-                                }
-                            </InputSelect>
-                        </div>
-                    </div>
-                    <div class="d-flex align-items-center mb-2">
-                        <div class="flex-shrink-0 me-2 text-nowrap min-w-130px">Payment Method</div>
-                        <div class="flex-grow-1">
-                            <InputSelect @bind-Value="vendor.PaymentMethod" class="form-control"
-                                         disabled="@(!isEditMode)">
-                                <option value="">Select...</option>
-                                @foreach (var method in paymentMethods)
-                                {
-                                    <option value="@method.Value">@method.Text</option>
+                                    <option value="@account.Id">@account.AccountCode - @account.AccountName</option>
                                 }
                             </InputSelect>
                         </div>
@@ -264,7 +231,7 @@
     </div>
 
     <div class="col-md-9 mt-3">
-        <button type="submit" class="btn btn-primary btn-sm" disabled="@(!isEditMode || isSaving)">
+        <button type="submit" class="btn btn-primary btn-sm" disabled="@(!isEditMode || isSaving || !accountsLoaded)">
             @if (isSaving)
             {
                 <span class="spinner-border spinner-border-sm me-1"></span>
@@ -277,10 +244,6 @@
         {
             <div class="alert alert-danger mt-2">@errorMessage</div>
         }
-        @if (!string.IsNullOrEmpty(successMessage))
-        {
-            <div class="alert alert-success mt-2">@successMessage</div>
-        }
     </div>
 </EditForm>
 
@@ -292,12 +255,44 @@
     private bool isEditMode = false;
     private bool isSaving = false;
     private string? errorMessage;
-    private string? successMessage;
 
-    private List<SelectListItem> accounts = new();
-    private List<SelectListItem> taxGroups = new();
-    private List<SelectListItem> paymentTerms = new();
-    private List<SelectListItem> paymentMethods = new();
+    private List<Account> glAccounts = new();
+    private bool accountsLoaded;
+
+    private static readonly (string Code, string Name)[] CanadianProvinces =
+    {
+        ("AB", "Alberta"), ("BC", "British Columbia"), ("MB", "Manitoba"),
+        ("NB", "New Brunswick"), ("NL", "Newfoundland and Labrador"),
+        ("NT", "Northwest Territories"), ("NS", "Nova Scotia"), ("NU", "Nunavut"),
+        ("ON", "Ontario"), ("PE", "Prince Edward Island"), ("QC", "Quebec"),
+        ("SK", "Saskatchewan"), ("YT", "Yukon")
+    };
+
+    private static readonly (string Code, string Name)[] UsStates =
+    {
+        ("AL", "Alabama"), ("AK", "Alaska"), ("AZ", "Arizona"), ("AR", "Arkansas"),
+        ("CA", "California"), ("CO", "Colorado"), ("CT", "Connecticut"), ("DE", "Delaware"),
+        ("FL", "Florida"), ("GA", "Georgia"), ("HI", "Hawaii"), ("ID", "Idaho"),
+        ("IL", "Illinois"), ("IN", "Indiana"), ("IA", "Iowa"), ("KS", "Kansas"),
+        ("KY", "Kentucky"), ("LA", "Louisiana"), ("ME", "Maine"), ("MD", "Maryland"),
+        ("MA", "Massachusetts"), ("MI", "Michigan"), ("MN", "Minnesota"), ("MS", "Mississippi"),
+        ("MO", "Missouri"), ("MT", "Montana"), ("NE", "Nebraska"), ("NV", "Nevada"),
+        ("NH", "New Hampshire"), ("NJ", "New Jersey"), ("NM", "New Mexico"), ("NY", "New York"),
+        ("NC", "North Carolina"), ("ND", "North Dakota"), ("OH", "Ohio"), ("OK", "Oklahoma"),
+        ("OR", "Oregon"), ("PA", "Pennsylvania"), ("RI", "Rhode Island"), ("SC", "South Carolina"),
+        ("SD", "South Dakota"), ("TN", "Tennessee"), ("TX", "Texas"), ("UT", "Utah"),
+        ("VT", "Vermont"), ("VA", "Virginia"), ("WA", "Washington"), ("WV", "West Virginia"),
+        ("WI", "Wisconsin"), ("WY", "Wyoming"), ("DC", "District of Columbia")
+    };
+
+    private IEnumerable<(string Code, string Name)> ProvinceOptions =>
+        vendor.Country == "Canada" ? CanadianProvinces :
+        vendor.Country == "USA" ? UsStates : Array.Empty<(string Code, string Name)>();
+
+    private void CountryChanged()
+    {
+        vendor.Province = null;
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -307,14 +302,8 @@
         {
             // New vendor
             isEditMode = true;
-            vendor.No = new Random().Next(1, 99999).ToString();
             vendor.PrimaryContact = new Contact();
             vendor.PaymentMethod = 1;
-            var apAccount = accounts.FirstOrDefault(a => a.Text == "20110");
-            if (apAccount != null && int.TryParse(apAccount.Value, out var apId))
-            {
-                vendor.AccountsPayableAccountId = apId;
-            }
         }
         else
         {
@@ -361,55 +350,16 @@
             var http = HttpClientFactory.CreateClient();
             var apiUrl = Environment.GetEnvironmentVariable("APIURL") ?? "http://localhost:8001/api/";
 
-            // Load accounts
             var accountsResponse = await http.GetAsync($"{apiUrl}financials/accounts");
-            if (accountsResponse.IsSuccessStatusCode)
-            {
-                var accountTree = await accountsResponse.Content.ReadFromJsonAsync<List<Account>>() ?? new();
-                var accountsList = FlattenAccounts(accountTree)
-                    .Where(a => a.ChildAccounts.Count == 0)
-                    .OrderBy(a => a.AccountCode)
-                    .ThenBy(a => a.AccountName)
-                    .ToList();
-
-                accounts = accountsList.Select(a => new SelectListItem
-                {
-                    Value = a.Id.ToString(),
-                    Text = a.AccountCode
-                }).ToList();
-            }
-
-            // Load tax groups
-            var taxGroupsResponse = await http.GetAsync($"{apiUrl}tax/taxgroups");
-            if (taxGroupsResponse.IsSuccessStatusCode)
-            {
-                var taxGroupsList = await taxGroupsResponse.Content.ReadFromJsonAsync<List<TaxGroup>>() ?? new();
-                taxGroups = taxGroupsList.Select(t => new SelectListItem { Value = t.Id.ToString(), Text = t.Description }).ToList();
-            }
-
-            // Load payment terms
-            var paymentTermsResponse = await http.GetAsync($"{apiUrl}common/paymentterms");
-            if (paymentTermsResponse.IsSuccessStatusCode)
-            {
-                var paymentTermsList = await paymentTermsResponse.Content.ReadFromJsonAsync<List<PaymentTerm>>() ?? new();
-                paymentTerms = paymentTermsList.Select(p => new SelectListItem
-                {
-                    Value = p.Id.ToString(),
-                    Text = BuildPaymentTermLabel(p)
-                }).ToList();
-            }
-
-            // Load payment methods
-            var paymentMethodsResponse = await http.GetAsync($"{apiUrl}common/paymentmethods");
-            if (paymentMethodsResponse.IsSuccessStatusCode)
-            {
-                var paymentMethodsList = await paymentMethodsResponse.Content.ReadFromJsonAsync<List<PaymentMethodItem>>() ?? new();
-                paymentMethods = paymentMethodsList.Select(p => new SelectListItem
-                {
-                    Value = p.Id.ToString(),
-                    Text = p.Description
-                }).ToList();
-            }
+            accountsResponse.EnsureSuccessStatusCode();
+            var accountTree = await accountsResponse.Content.ReadFromJsonAsync<List<Account>>()
+                ?? throw new InvalidOperationException("The GL accounts response was empty.");
+            glAccounts = FlattenAccounts(accountTree)
+                .Where(a => int.TryParse(a.AccountCode, out var code) && code >= 50000 && code <= 59999)
+                .OrderBy(a => a.AccountCode)
+                .ThenBy(a => a.AccountName)
+                .ToList();
+            accountsLoaded = true;
         }
         catch (Exception ex)
         {
@@ -426,7 +376,6 @@
     {
         isSaving = true;
         errorMessage = null;
-        successMessage = null;
 
         try
         {
@@ -436,9 +385,7 @@
 
             if (response.IsSuccessStatusCode)
             {
-                successMessage = "Vendor saved successfully!";
-                await Task.Delay(1000);
-                Navigation.NavigateTo("/Purchasing/Vendors");
+                Navigation.NavigateTo("/purchasing/vendors", forceLoad: true);
             }
             else
             {
@@ -453,22 +400,6 @@
         {
             isSaving = false;
         }
-    }
-
-    private class SelectListItem
-    {
-        public string Value { get; set; } = "";
-        public string Text { get; set; } = "";
-    }
-
-    private string GetAccountsPayableDisplay()
-    {
-        if (!vendor.AccountsPayableAccountId.HasValue)
-        {
-            return string.Empty;
-        }
-
-        return accounts.FirstOrDefault(a => a.Value == vendor.AccountsPayableAccountId.Value.ToString())?.Text ?? string.Empty;
     }
 
     private static IEnumerable<Account> FlattenAccounts(IEnumerable<Account> accounts)
@@ -487,21 +418,6 @@
         }
     }
 
-    private static string BuildPaymentTermLabel(PaymentTerm paymentTerm)
-    {
-        if (paymentTerm.DueAfterDays.HasValue && paymentTerm.DueAfterDays.Value > 0)
-        {
-            return $"{paymentTerm.DueAfterDays.Value} days";
-        }
-
-        if (!string.IsNullOrWhiteSpace(paymentTerm.Description))
-        {
-            return paymentTerm.Description;
-        }
-
-        return "Term";
-    }
-
     private class Account
     {
         public int Id { get; set; }
@@ -510,22 +426,4 @@
         public List<Account> ChildAccounts { get; set; } = new();
     }
 
-    private class TaxGroup
-    {
-        public int Id { get; set; }
-        public string Description { get; set; } = "";
-    }
-
-    private class PaymentTerm
-    {
-        public int Id { get; set; }
-        public string Description { get; set; } = "";
-        public int? DueAfterDays { get; set; }
-    }
-
-    private class PaymentMethodItem
-    {
-        public int Id { get; set; }
-        public string Description { get; set; } = "";
-    }
 }

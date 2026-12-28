@@ -3,6 +3,7 @@ CREATE TABLE [dbo].[Vendor] (
       IDENTITY (1,1),
    [PartyId] [int] NULL,
    [No] [nvarchar](max) NULL,
+   [VendorType] [nvarchar](max) NULL,
    [AccountsPayableAccountId] [int] NULL,
    [PurchaseAccountId] [int] NULL,
    [PurchaseDiscountAccountId] [int] NULL,

@@ -608,7 +608,6 @@
     private void AddLineItem()
     {
         lineItems.Add(new LineItem { ItemId = 0, Quantity = 1, Amount = null, Discount = null, MeasurementId = 0 });
-        StateHasChanged();
     }
 
     private async Task RemoveLineItem(LineItem line)
@@ -636,14 +635,12 @@
             if (customerId == 0)
             {
                 errorMessage = "Please select a customer";
-                StateHasChanged();
                 return;
             }
 
             if (paymentTermId == 0)
             {
                 errorMessage = "Please select a payment term";
-                StateHasChanged();
                 return;
             }
 
@@ -651,7 +648,6 @@
             if (lineItems == null || lineItems.Count == 0)
             {
                 errorMessage = "Please add at least one line item";
-                StateHasChanged();
                 return;
             }
 
@@ -663,7 +659,6 @@
             if (invalidLines.Any())
             {
                 errorMessage = "All line items must have Item, Unit, Quantity, and Price per Unit selected";
-                StateHasChanged();
                 return;
             }
 
@@ -712,13 +707,11 @@ MeasurementId = line.MeasurementId
             {
                 var errorContent = await response.Content.ReadAsStringAsync();
                 errorMessage = $"Failed to save invoice. Status: {response.StatusCode}. Response: {errorContent}";
-                StateHasChanged();
             }
         }
         catch (Exception ex)
         {
             errorMessage = $"Error saving invoice: {ex.Message}";
-            StateHasChanged();
         }
         finally
         {

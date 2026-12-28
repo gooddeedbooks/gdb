@@ -43,9 +43,8 @@ namespace Api.Controllers
         public async Task<ActionResult<DonationTypeDto>> CreateDonationTypeAsync(DonationTypeDto input, CancellationToken cancellationToken)
         {
             var type = new DonationTypeEntity();
-            var invalid = await ApplyInputAsync(type, input, cancellationToken);
-            if (invalid != null)
-                return invalid;
+            if (!await ApplyInputAsync(type, input, cancellationToken))
+                return ValidationProblem(ModelState);
             _context.DonationTypes.Add(type);
             await _context.SaveChangesAsync(cancellationToken);
             await _context.Entry(type).Reference(entity => entity.GlAccount).LoadAsync(cancellationToken);
@@ -62,9 +61,8 @@ namespace Api.Controllers
             if (type == null)
                 return NotFound();
 
-            var invalid = await ApplyInputAsync(type, input, cancellationToken);
-            if (invalid != null)
-                return invalid;
+            if (!await ApplyInputAsync(type, input, cancellationToken))
+                return ValidationProblem(ModelState);
             await _context.SaveChangesAsync(cancellationToken);
             return NoContent();
         }
@@ -83,7 +81,7 @@ namespace Api.Controllers
             return NoContent();
         }
 
-        private async Task<ActionResult> ApplyInputAsync(DonationTypeEntity type, DonationTypeDto input, CancellationToken cancellationToken)
+        private async Task<bool> ApplyInputAsync(DonationTypeEntity type, DonationTypeDto input, CancellationToken cancellationToken)
         {
             if (input.GlAccountId.HasValue)
             {
@@ -92,14 +90,14 @@ namespace Api.Controllers
                 if (account == null || !int.TryParse(account.AccountCode, out var code) || code < 41001 || code > 41999)
                 {
                     ModelState.AddModelError(nameof(input.GlAccountId), "G/L Code must be an account numbered 41001 to 41999.");
-                    return ValidationProblem(ModelState);
+                    return false;
                 }
             }
 
             type.Name = input.Name.Trim();
             type.Description = (input.Description ?? string.Empty).Trim();
             type.GlAccountId = input.GlAccountId;
-            return null;
+            return true;
         }
 
         private static DonationTypeDto ToDto(DonationTypeEntity type)

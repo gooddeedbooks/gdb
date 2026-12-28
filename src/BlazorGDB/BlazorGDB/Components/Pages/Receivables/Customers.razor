@@ -149,7 +149,9 @@
             }
             else
             {
-                errorMessage = $"Failed to load customers. Status: {response.StatusCode}";
+                errorMessage = response.StatusCode == System.Net.HttpStatusCode.InternalServerError
+                    ? "Unable to load customers. Check that posted transactions have matching ledger entries."
+                    : $"Failed to load customers. Status: {response.StatusCode}";
             }
         }
         catch (HttpRequestException ex)

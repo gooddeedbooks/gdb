@@ -20,7 +20,7 @@
 <div class="container-fluid">
     <div class="row mb-3">
         <div class="col text-end">
-            <a href="/Sales/CustomerPayments" class="btn btn-outline-secondary btn-sm">
+            <a href="/Sales/SalesOrders?tab=payments" class="btn btn-outline-secondary btn-sm">
                 <i class="fas fa-arrow-left"></i>
                 Back to Customer Payments
             </a>
@@ -173,7 +173,7 @@
                 <button id="btnClear" class="btn btn-outline-light btn-sm me-2" type="button" @onclick="ClearForm">
                     <i class="fas fa-eraser"></i> Clear
                 </button>
-                <a href="/Sales/CustomerPayments" class="btn btn-secondary btn-sm">Close</a>
+                <a href="/Sales/SalesOrders?tab=payments" class="btn btn-secondary btn-sm">Close</a>
             </div>
         </form>
     }
@@ -412,7 +412,7 @@
                 }
                 else
                 {
-                    Navigation.NavigateTo("/Sales/CustomerPayments?tab=payments", forceLoad: true);
+                    Navigation.NavigateTo("/Sales/SalesOrders?tab=payments", forceLoad: true);
                 }
             }
             else

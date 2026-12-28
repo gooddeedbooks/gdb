@@ -47,7 +47,7 @@
                     <div class="header-grid">
                         <div class="field">
                             <label>Customer</label>
-                            <select class="form-select" @bind="salesOrder.CustomerId" disabled="@isSaving">
+                            <select class="form-select" @bind="salesOrder.CustomerId" @bind:after="OnCustomerChanged" disabled="@isSaving">
                                 <option value="0">-- Select Customer --</option>
                                 @foreach (var customer in customers)
                                 {
@@ -60,7 +60,7 @@
                             <label>Payment Term</label>
                             <select class="form-select" @bind="salesOrder.PaymentTermId" disabled="@isSaving">
                                 <option value="0">-- Select Payment Term --</option>
-                                @foreach (var term in paymentTerms.Where(x => x.IsActive))
+                                @foreach (var term in paymentTerms.Where(x => x.IsActive || x.Id == salesOrder.PaymentTermId))
                                 {
                                     <option value="@term.Id">@term.Description</option>
                                 }
@@ -387,6 +387,11 @@
 
         orderDateValue = salesOrder.OrderDate;
         RebuildLineRowsFromDto();
+    }
+
+    private void OnCustomerChanged()
+    {
+        salesOrder.PaymentTermId = customers.FirstOrDefault(customer => customer.Id == salesOrder.CustomerId)?.PaymentTermId ?? 0;
     }
 
     /// <summary>

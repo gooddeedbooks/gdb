@@ -45,7 +45,9 @@ namespace Api.Controllers
                 {
                     var lineDto = new Dto.Purchasing.PurchaseOrderLine()
                     {
+                        Id = line.Id,
                         ItemId = line.ItemId,
+                        MeasurementId = line.MeasurementId,
                         TaxGroupId = line.TaxGroupId,
                         Quantity = line.Quantity,
                         Amount = line.Amount,
@@ -76,6 +78,7 @@ namespace Api.Controllers
             purchaseOrderDto = new Dto.Purchasing.PurchaseOrder()
             {
                 Id = purchaseOrder.Id,
+                No = purchaseOrder.No,
                 VendorId = purchaseOrder.VendorId!.Value,
                 VendorName = purchaseOrder.Vendor.Party.Name,
                 OrderDate = purchaseOrder.Date,
@@ -90,6 +93,7 @@ namespace Api.Controllers
                 {
                     Id = item.Id,
                     ItemId = item.ItemId,
+                    MeasurementId = item.MeasurementId,
                     TaxGroupId = item.TaxGroupId,
                     Quantity = item.Quantity,
                     Amount = item.Amount,
@@ -122,6 +126,9 @@ namespace Api.Controllers
                 return new BadRequestObjectResult(errors);
             }
 
+            if (purchaseOrderDto.PurchaseOrderLines.Any(line => line.MeasurementId < 0))
+                return new BadRequestObjectResult("The selected unit is invalid.");
+
             try
             {
                 bool isNew = purchaseOrderDto.Id == 0;
@@ -144,13 +151,17 @@ namespace Api.Controllers
                 {
                     if (!isNew)
                     {
-                        var existingLine = purchaseOrder.PurchaseOrderLines.Where(id => id.Id == line.Id).FirstOrDefault();
+                        var existingLine = line.Id > 0
+                            ? purchaseOrder.PurchaseOrderLines.FirstOrDefault(existing => existing.Id == line.Id)
+                            : null;
                         if (existingLine != null)
                         {
                             existingLine.Amount = line.Amount.GetValueOrDefault();
                             existingLine.Discount = line.Discount.GetValueOrDefault();
                             existingLine.Quantity = line.Quantity.GetValueOrDefault();
                             existingLine.ItemId = line.ItemId.GetValueOrDefault();
+                            if (line.MeasurementId.HasValue)
+                                existingLine.MeasurementId = line.MeasurementId > 0 ? line.MeasurementId : null;
                             existingLine.TaxGroupId = line.TaxGroupId;
                         }
                         else
@@ -160,6 +171,7 @@ namespace Api.Controllers
                             purchaseOrderLine.Discount = line.Discount.GetValueOrDefault();
                             purchaseOrderLine.Quantity = line.Quantity.GetValueOrDefault();
                             purchaseOrderLine.ItemId = line.ItemId.GetValueOrDefault();
+                            purchaseOrderLine.MeasurementId = line.MeasurementId > 0 ? line.MeasurementId : null;
                             purchaseOrderLine.TaxGroupId = line.TaxGroupId;
 
                             purchaseOrder.PurchaseOrderLines.Add(purchaseOrderLine);
@@ -172,6 +184,7 @@ namespace Api.Controllers
                         purchaseOrderLine.Discount = line.Discount.GetValueOrDefault();
                         purchaseOrderLine.Quantity = line.Quantity.GetValueOrDefault();
                         purchaseOrderLine.ItemId = line.ItemId.GetValueOrDefault();
+                        purchaseOrderLine.MeasurementId = line.MeasurementId > 0 ? line.MeasurementId : null;
                         purchaseOrderLine.TaxGroupId = line.TaxGroupId;
 
                         purchaseOrder.PurchaseOrderLines.Add(purchaseOrderLine);
@@ -224,10 +237,10 @@ namespace Api.Controllers
                 // unloaded PurchaseOrders navigation collection (mirrors the single-item endpoint)
                 int? poHeaderId = null;
                 string? poNumber = null;
-                var firstLine = purchaseInvoice.PurchaseInvoiceLines.FirstOrDefault();
-                if (firstLine != null && firstLine.PurchaseOrderLineId.HasValue)
+                var firstLine = purchaseInvoice.PurchaseInvoiceLines.FirstOrDefault(line => line.PurchaseOrderLineId.HasValue);
+                if (firstLine?.PurchaseOrderLineId is int orderLineId)
                 {
-                    var poLine = _purchasingService.GetPurchaseOrderLineById(firstLine.PurchaseOrderLineId.Value);
+                    var poLine = _purchasingService.GetPurchaseOrderLineById(orderLineId);
                     poHeaderId = poLine?.PurhcaseOrderHeader?.Id;
                     poNumber   = poLine?.PurhcaseOrderHeader?.No;
                 }
@@ -240,8 +253,9 @@ namespace Api.Controllers
                     VendorName = purchaseInvoice.Vendor.Party.Name,
                     InvoiceDate = purchaseInvoice.Date,
                     AmountPaid = purchaseInvoice.AmountPaid(),
+                    Shipping = purchaseInvoice.ShippingHandlingCharge,
                     IsPaid = purchaseInvoice.IsPaid(),
-                    Posted = purchaseInvoice.GeneralLedgerHeader != null,
+                    Posted = purchaseInvoice.GeneralLedgerHeaderId.HasValue,
                     VendorInvoiceNo = purchaseInvoice.VendorInvoiceNo,
                     ReferenceNo = purchaseInvoice.ReferenceNo,
                     PurchaseOrderNumber = poNumber,
@@ -252,6 +266,9 @@ namespace Api.Controllers
                 {
                     var lineDto = new Dto.Purchasing.PurchaseInvoiceLine()
                     {
+                        PurchaseOrderLineId = line.PurchaseOrderLineId,
+                        MeasurementId = line.PurchaseOrderLineId.HasValue
+                            ? _purchasingService.GetPurchaseOrderLineById(line.PurchaseOrderLineId.Value)?.MeasurementId : null,
                         ItemId = line.ItemId,
                         TaxGroupId = line.TaxGroupId,
                         Quantity = line.Quantity,
@@ -261,6 +278,7 @@ namespace Api.Controllers
                     purchaseInvoiceDto.PurchaseInvoiceLines.Add(lineDto);
                 }
 
+                SetPurchaseInvoiceTotals(purchaseInvoice, purchaseInvoiceDto);
                 purchaseInvoicesDto.Add(purchaseInvoiceDto);
             }
 
@@ -280,10 +298,10 @@ namespace Api.Controllers
             // Derive PO info from the invoice line's linked PO line
             int? poHeaderId = null;
             string? poNumber = null;
-            var firstLine = purchaseInvoice.PurchaseInvoiceLines.FirstOrDefault();
-            if (firstLine != null && firstLine.PurchaseOrderLineId.HasValue)
+            var firstLine = purchaseInvoice.PurchaseInvoiceLines.FirstOrDefault(line => line.PurchaseOrderLineId.HasValue);
+            if (firstLine?.PurchaseOrderLineId is int orderLineId)
             {
-                var poLine = _purchasingService.GetPurchaseOrderLineById(firstLine.PurchaseOrderLineId.Value);
+                var poLine = _purchasingService.GetPurchaseOrderLineById(orderLineId);
                 poHeaderId = poLine?.PurhcaseOrderHeader?.Id;
                 poNumber   = poLine?.PurhcaseOrderHeader?.No;
             }
@@ -295,8 +313,9 @@ namespace Api.Controllers
                 VendorName = purchaseInvoice.Vendor.Party.Name,
                 InvoiceDate = purchaseInvoice.Date,
                 AmountPaid = purchaseInvoice.AmountPaid(),
+                Shipping = purchaseInvoice.ShippingHandlingCharge,
                 IsPaid = purchaseInvoice.IsPaid(),
-                Posted = purchaseInvoice.GeneralLedgerHeader != null,
+                Posted = purchaseInvoice.GeneralLedgerHeaderId.HasValue,
                 ReferenceNo = purchaseInvoice.ReferenceNo,
                 PurchaseOrderNumber = poNumber,
                 PurchaseOrderHeaderId = poHeaderId,
@@ -308,6 +327,9 @@ namespace Api.Controllers
                 var line = new Dto.Purchasing.PurchaseInvoiceLine()
                 {
                     Id = item.Id,
+                    PurchaseOrderLineId = item.PurchaseOrderLineId,
+                    MeasurementId = item.PurchaseOrderLineId.HasValue
+                        ? _purchasingService.GetPurchaseOrderLineById(item.PurchaseOrderLineId.Value)?.MeasurementId : null,
                     ItemId = item.ItemId,
                     TaxGroupId = item.TaxGroupId,
                     Quantity = item.Quantity,
@@ -318,12 +340,59 @@ namespace Api.Controllers
                 purchaseInvoiceDto.PurchaseInvoiceLines.Add(line);
             }
 
+            SetPurchaseInvoiceTotals(purchaseInvoice, purchaseInvoiceDto);
             if (!purchaseInvoiceDto.Posted && purchaseInvoiceDto.PurchaseInvoiceLines.Count >= 1)
             {
                 purchaseInvoiceDto.ReadyForPosting = true;
             }
 
             return new ObjectResult(purchaseInvoiceDto);
+        }
+
+        private void SetPurchaseInvoiceTotals(Core.Domain.Purchases.PurchaseInvoiceHeader invoice, Dto.Purchasing.PurchaseInvoice dto)
+        {
+            if (invoice.GeneralLedgerHeaderId.HasValue)
+            {
+                var accountId = invoice.Vendor?.AccountsPayableAccountId;
+                var lines = invoice.GeneralLedgerHeader?.GeneralLedgerLines
+                    .Where(line => line.AccountId == accountId && line.DrCr == Core.Domain.DrOrCrSide.Cr).ToList();
+                if (lines == null || lines.Count == 0)
+                    throw new InvalidOperationException("The posted invoice's accounts payable amount is unavailable.");
+                dto.PostedAmount = lines.Sum(line => line.Amount);
+                dto.TaxAmount = invoice.PostedTaxAmount;
+            }
+            else if (invoice.PurchaseInvoiceLines.Any(line => line.TaxGroupId.GetValueOrDefault() > 0))
+            {
+                dto.TaxAmount = _purchasingService.CalculatePurchaseInvoiceTaxes(invoice.PurchaseInvoiceLines).Sum(tax => tax.Value);
+            }
+            if (!invoice.GeneralLedgerHeaderId.HasValue && invoice.ShippingHandlingCharge > 0)
+                dto.TaxAmount += _purchasingService.CalculatePurchaseInvoiceShippingTaxes(invoice.PurchaseInvoiceLines, invoice.ShippingHandlingCharge).Sum(tax => tax.Value);
+            dto.IsPaid = dto.AmountPaid >= dto.Amount && dto.Amount > 0;
+        }
+
+        [HttpPost("CalculatePurchaseInvoiceTax")]
+        public IActionResult CalculatePurchaseInvoiceTax([FromBody] Dto.Purchasing.PurchaseInvoice invoice)
+        {
+            if (invoice == null)
+                return BadRequest("An invoice is required.");
+            try
+            {
+                var lines = invoice.PurchaseInvoiceLines.Select(line => new Core.Domain.Purchases.PurchaseInvoiceLine
+                {
+                    TaxGroupId = line.TaxGroupId,
+                    ItemId = line.ItemId.GetValueOrDefault(),
+                    Quantity = line.Quantity.GetValueOrDefault(),
+                    Amount = line.Amount.GetValueOrDefault(),
+                    Discount = line.Discount.GetValueOrDefault()
+                }).ToList();
+                var lineTax = _purchasingService.CalculatePurchaseInvoiceTaxes(lines).Sum(tax => tax.Value);
+                var shippingTax = _purchasingService.CalculatePurchaseInvoiceShippingTaxes(lines, invoice.Shipping).Sum(tax => tax.Value);
+                return Ok(new { Amount = lineTax + shippingTax });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(ex.Message);
+            }
         }
 
         [HttpPost]
@@ -383,19 +452,63 @@ namespace Api.Controllers
                 Core.Domain.Purchases.PurchaseInvoiceHeader? purchaseInvoice = null;
                 Core.Domain.Purchases.PurchaseOrderHeader? purchaseOrder = null;
 
+                if (!purchaseInvoiceDto.FromPurchaseOrderId.HasValue)
+                    return BadRequest("A purchase order must be selected.");
+
+                purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromPurchaseOrderId.Value);
+                if (purchaseOrder == null || purchaseOrder.VendorId != purchaseInvoiceDto.VendorId)
+                    return BadRequest("The selected purchase order does not belong to this vendor.");
+
+                if (!isNew)
+                {
+                    purchaseInvoice = _purchasingService.GetPurchaseInvoiceById(purchaseInvoiceDto.Id);
+                    if (purchaseInvoice == null)
+                        return NotFound("Purchase invoice not found.");
+                    if (purchaseInvoice.GeneralLedgerHeaderId.HasValue)
+                        return BadRequest("Invoice is already posted. Update is not allowed.");
+                    if (purchaseInvoice.VendorId != purchaseInvoiceDto.VendorId ||
+                        purchaseInvoice.PurchaseInvoiceLines.Any(line =>
+                            !line.PurchaseOrderLineId.HasValue ||
+                            !purchaseOrder.PurchaseOrderLines.Any(orderLine => orderLine.Id == line.PurchaseOrderLineId)))
+                        return BadRequest("The invoice must remain linked to its original purchase order and vendor.");
+                }
+
+                if (!purchaseInvoiceDto.PurchaseInvoiceLines.Any() ||
+                    purchaseInvoiceDto.PurchaseInvoiceLines.Any(line => !line.PurchaseOrderLineId.HasValue) ||
+                    purchaseInvoiceDto.PurchaseInvoiceLines.GroupBy(line => line.PurchaseOrderLineId).Any(group => group.Count() > 1))
+                    return BadRequest("Each invoice line must reference a different purchase order line.");
+                if (purchaseInvoiceDto.Shipping < 0 || decimal.Round(purchaseInvoiceDto.Shipping, 2) != purchaseInvoiceDto.Shipping)
+                    return BadRequest("Shipping must be a non-negative amount with at most two decimal places.");
+                if (purchaseInvoiceDto.Shipping > 0 &&
+                    purchaseInvoiceDto.PurchaseInvoiceLines.Select(line => line.TaxGroupId.GetValueOrDefault()).Distinct().Count() > 1)
+                    return BadRequest("Select one invoice tax before adding shipping to an invoice with mixed line taxes.");
+
+                foreach (var line in purchaseInvoiceDto.PurchaseInvoiceLines)
+                {
+                    if (line.Discount.GetValueOrDefault() < 0 || line.Discount.GetValueOrDefault() > 100)
+                        return BadRequest("Invoice discounts must be between 0 and 100 percent.");
+                    var orderLine = purchaseOrder.PurchaseOrderLines.FirstOrDefault(source => source.Id == line.PurchaseOrderLineId);
+                    var existingLine = isNew ? null : purchaseInvoice!.PurchaseInvoiceLines.FirstOrDefault(source => source.Id == line.Id);
+                    if ((!isNew && line.Id != 0 && existingLine == null) ||
+                        (existingLine != null && existingLine.PurchaseOrderLineId != line.PurchaseOrderLineId) ||
+                        orderLine == null || line.ItemId != orderLine.ItemId || line.Amount != orderLine.Amount)
+                        return BadRequest("Invoice items and unit prices must match their purchase order lines.");
+
+                    var previousQuantity = existingLine == null ? 0m : existingLine.Quantity;
+                    if (!line.Quantity.HasValue || line.Quantity <= 0 ||
+                        line.Quantity > orderLine.GetRemainingQtyToInvoice() + previousQuantity)
+                        return BadRequest("Invoice quantity must be positive and cannot exceed the remaining order quantity.");
+                }
+
                 if (isNew)
                 {
-                    if (!purchaseInvoiceDto.FromPurchaseOrderId.HasValue)
-    throw new Exception("A Purchase Order must be selected before saving an invoice.");
-
-purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromPurchaseOrderId.GetValueOrDefault());
-
                     purchaseInvoice = new Core.Domain.Purchases.PurchaseInvoiceHeader();
                     purchaseInvoice.VendorId = purchaseInvoiceDto.VendorId;
                     purchaseInvoice.Date = purchaseInvoiceDto.InvoiceDate;
                     purchaseInvoice.VendorInvoiceNo = purchaseInvoice.VendorId.GetValueOrDefault().ToString();
                     purchaseInvoice.ReferenceNo = purchaseInvoiceDto.ReferenceNo;
                     purchaseInvoice.PaymentTermId = purchaseInvoiceDto.PaymentTermId;
+                    purchaseInvoice.ShippingHandlingCharge = purchaseInvoiceDto.Shipping;
 
                     foreach (var line in purchaseInvoiceDto.PurchaseInvoiceLines)
                     {
@@ -405,39 +518,17 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
                         purchaseInvoiceLine.Discount = line.Discount.GetValueOrDefault();
                         purchaseInvoiceLine.Quantity = line.Quantity.GetValueOrDefault();
                         purchaseInvoiceLine.ItemId = line.ItemId.GetValueOrDefault();
-                        purchaseInvoiceLine.TaxGroupId = line.TaxGroupId;
-
-                        if (line.Id != 0)
-                        {
-                            purchaseInvoiceLine.PurchaseOrderLineId = line.Id;
-                        }
-                        else
-                        {
-                            // Line item newly added to invoice and not in the original PO:
-                            // create a corresponding order line and attach it.
-                            var purchaseOrderLine = new Core.Domain.Purchases.PurchaseOrderLine();
-                            purchaseOrderLine.Amount = line.Amount.GetValueOrDefault();
-                            purchaseOrderLine.Discount = line.Discount.GetValueOrDefault();
-                            purchaseOrderLine.Quantity = line.Quantity.GetValueOrDefault();
-                            purchaseOrderLine.ItemId = line.ItemId.GetValueOrDefault();
-                            purchaseOrderLine.TaxGroupId = line.TaxGroupId;
-                            purchaseOrder.PurchaseOrderLines.Add(purchaseOrderLine);
-
-                            purchaseInvoiceLine.PurchaseOrderLine = purchaseOrderLine;
-                        }
+                        purchaseInvoiceLine.TaxGroupId = line.TaxGroupId > 0 ? line.TaxGroupId : null;
+                        purchaseInvoiceLine.PurchaseOrderLineId = line.PurchaseOrderLineId;
                     }
                 }
                 else
                 {
-                    purchaseInvoice = _purchasingService.GetPurchaseInvoiceById(purchaseInvoiceDto.Id);
-
-                    if (purchaseInvoice.GeneralLedgerHeaderId.HasValue)
-                        throw new Exception("Invoice is already posted. Update is not allowed.");
-
-                    purchaseInvoice.Date = purchaseInvoiceDto.InvoiceDate;
+                    purchaseInvoice!.Date = purchaseInvoiceDto.InvoiceDate;
                     purchaseInvoice.VendorInvoiceNo = purchaseInvoice.VendorId.GetValueOrDefault().ToString();
                     purchaseInvoice.ReferenceNo = purchaseInvoiceDto.ReferenceNo;
                     purchaseInvoice.PaymentTermId = purchaseInvoiceDto.PaymentTermId;
+                    purchaseInvoice.ShippingHandlingCharge = purchaseInvoiceDto.Shipping;
                     purchaseInvoice.VendorId = purchaseInvoiceDto.VendorId;
 
                     foreach (var line in purchaseInvoiceDto.PurchaseInvoiceLines)
@@ -451,53 +542,19 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
                             existingLine.Discount = line.Discount.GetValueOrDefault();
                             existingLine.Quantity = line.Quantity.GetValueOrDefault();
                             existingLine.ItemId = line.ItemId.GetValueOrDefault();
-                            existingLine.TaxGroupId = line.TaxGroupId;
+                            existingLine.TaxGroupId = line.TaxGroupId > 0 ? line.TaxGroupId : null;
                         }
                         else
                         {
-                            // New line added while editing an existing invoice
-                            var purchaseInvoiceLine = new Core.Domain.Purchases.PurchaseInvoiceLine();
-                            purchaseInvoiceLine.Amount = line.Amount.GetValueOrDefault();
-                            purchaseInvoiceLine.Discount = line.Discount.GetValueOrDefault();
-                            purchaseInvoiceLine.Quantity = line.Quantity.GetValueOrDefault();
-                            purchaseInvoiceLine.ItemId = line.ItemId.GetValueOrDefault();
-                            purchaseInvoiceLine.TaxGroupId = line.TaxGroupId;
-                            purchaseInvoice.PurchaseInvoiceLines.Add(purchaseInvoiceLine);
-
-                            var purchaseOrderLine = new Core.Domain.Purchases.PurchaseOrderLine();
-                            purchaseOrderLine.Amount = line.Amount.GetValueOrDefault();
-                            purchaseOrderLine.Discount = line.Discount.GetValueOrDefault();
-                            purchaseOrderLine.Quantity = line.Quantity.GetValueOrDefault();
-                            purchaseOrderLine.ItemId = line.ItemId.GetValueOrDefault();
-                            purchaseOrderLine.TaxGroupId = line.TaxGroupId;
-
-                            if (purchaseOrder == null)
+                            purchaseInvoice.PurchaseInvoiceLines.Add(new Core.Domain.Purchases.PurchaseInvoiceLine
                             {
-                                // Bug 1 fix: existingLine is null here (we're in the else branch),
-                                // so derive the PO from any already-linked invoice line instead.
-                                // Fall back to FromPurchaseOrderId from the DTO if none found.
-                                var anyLinkedLine = purchaseInvoice.PurchaseInvoiceLines
-                                    .FirstOrDefault(l => l.PurchaseOrderLine != null);
-
-                                int poHeaderId;
-                                if (anyLinkedLine != null)
-                                {
-                                    poHeaderId = anyLinkedLine.PurchaseOrderLine.PurchaseOrderHeaderId;
-                                }
-                                else if (purchaseInvoiceDto.FromPurchaseOrderId.HasValue)
-                                {
-                                    poHeaderId = purchaseInvoiceDto.FromPurchaseOrderId.Value;
-                                }
-                                else
-                                {
-                                    throw new Exception("Cannot determine which Purchase Order to link the new line to.");
-                                }
-
-                                purchaseOrder = _purchasingService.GetPurchaseOrderById(poHeaderId);
-                                purchaseOrder.PurchaseOrderLines.Add(purchaseOrderLine);
-                            }
-
-                            purchaseInvoiceLine.PurchaseOrderLine = purchaseOrderLine;
+                                PurchaseOrderLineId = line.PurchaseOrderLineId,
+                                Amount = line.Amount.GetValueOrDefault(),
+                                Discount = line.Discount.GetValueOrDefault(),
+                                Quantity = line.Quantity.GetValueOrDefault(),
+                                ItemId = line.ItemId.GetValueOrDefault(),
+                                TaxGroupId = line.TaxGroupId > 0 ? line.TaxGroupId : null
+                            });
                         }
                     }
                 }
@@ -505,7 +562,7 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
                 if (!isNew)
                 {
                     var deleted = (from line in purchaseInvoice.PurchaseInvoiceLines
-                                   where !purchaseInvoiceDto.PurchaseInvoiceLines.Any(x => x.Id == line.Id)
+                                   where line.Id != 0 && !purchaseInvoiceDto.PurchaseInvoiceLines.Any(x => x.Id == line.Id)
                                    select line).ToList();
 
                     foreach (var line in deleted)
@@ -559,7 +616,7 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
 
                 if (vendor.Party == null) vendor.Party = new Core.Domain.Party();
 
-                vendor.No = vendorDto.No;
+                vendor.VendorType = vendorDto.VendorType;
                 vendor.Party.PartyType = Core.Domain.PartyTypes.Vendor;
                 vendor.Party.Name = vendorDto.Name;
                 vendor.Party.Phone = vendorDto.Phone;
@@ -569,7 +626,6 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
                 vendor.AccountsPayableAccountId = vendorDto.AccountsPayableAccountId == 0 ? (int?)null : vendorDto.AccountsPayableAccountId;
                 vendor.PurchaseAccountId = vendorDto.PurchaseAccountId == 0 ? (int?)null : vendorDto.PurchaseAccountId;
                 vendor.PurchaseDiscountAccountId = vendorDto.PurchaseDiscountAccountId == 0 ? (int?)null : vendorDto.PurchaseDiscountAccountId;
-                vendor.TaxGroupId = vendorDto.TaxGroupId == 0 ? (int?)null : vendorDto.TaxGroupId;
                 vendor.PaymentTermId = vendorDto.PaymentTermId == 0 ? (int?)null : vendorDto.PaymentTermId;
                 vendor.PaymentMethod = vendorDto.PaymentMethod == 0 ? (int?)null : vendorDto.PaymentMethod;
 
@@ -631,11 +687,12 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
                     {
                         Id = vendor.Id,
                         No = vendor.No,
+                        VendorType = vendor.VendorType,
                         Name = vendor.Party?.Name,
                         Email = vendor.Party?.Email,
                         Phone = vendor.Party?.Phone,
                         Website = vendor.Party?.Website,
-                        Balance = vendor.GetBalance(),
+                        Balance = _purchasingService.GetVendorBalance(vendor),
                         PaymentTermId = vendor.PaymentTermId,
                         PaymentMethod = vendor.PaymentMethod,
                         DiscountPercentage = vendor.DiscountPercentage,
@@ -672,6 +729,7 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
                 {
                     Id = vendor.Id,
                     No = vendor.No,
+                    VendorType = vendor.VendorType,
                     Name = vendor.Party?.Name,
                     Email = vendor.Party?.Email,
                     Phone = vendor.Party?.Phone,
@@ -758,11 +816,13 @@ purchaseOrder = _purchasingService.GetPurchaseOrderById(purchaseInvoiceDto.FromP
                 }
 
                 var bank = _financialService.GetCashAndBanks().Where(id => id.Id == (int)paymentDto.AccountId).FirstOrDefault();
+                if (bank == null || !bank.AccountId.HasValue || bank.AccountId.Value <= 0)
+                    return new BadRequestObjectResult("The selected bank does not have a general ledger account.");
 
                 _purchasingService.SavePayment(
                     (int)paymentDto.InvoiceId,
                     (int)paymentDto.VendorId,
-                    ((int?)bank!.AccountId).GetValueOrDefault(),
+                    bank.AccountId.Value,
                     (decimal)paymentDto.AmountToPay,
                     (DateTime)paymentDto.Date);
 

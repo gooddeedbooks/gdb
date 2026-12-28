@@ -4,33 +4,6 @@
 @inject NavigationManager Navigation
 
 <div class="customer-payments-page">
-    <div class="view-switch btn-group mb-4" role="tablist" aria-label="Customer payment views">
-        <button type="button" role="tab" aria-selected="@(activeTab == InvoicesTab ? "true" : "false")"
-                class="btn btn-lg @(activeTab == InvoicesTab ? "btn-primary" : "btn-outline-primary")"
-                @onclick="() => SelectTab(InvoicesTab)">
-            <i class="fas fa-file-invoice-dollar me-2" aria-hidden="true"></i>Outstanding Invoices
-            @if (outstandingInvoiceCount > 0)
-            {
-                <span class="badge rounded-pill bg-danger ms-2" aria-label="@outstandingInvoiceCount outstanding invoices">@outstandingInvoiceCount</span>
-            }
-        </button>
-        <button type="button" role="tab" aria-selected="@(activeTab == PaymentsTab ? "true" : "false")"
-                class="btn btn-lg @(activeTab == PaymentsTab ? "btn-primary" : "btn-outline-primary")"
-                @onclick="() => SelectTab(PaymentsTab)">
-            <i class="fas fa-hand-holding-usd me-2" aria-hidden="true"></i>Payments Received
-            @if (salesReceipts.Count > 0)
-            {
-                <span class="badge rounded-pill bg-success ms-2" aria-label="@salesReceipts.Count payments received">@salesReceipts.Count</span>
-            }
-        </button>
-    </div>
-
-    @if (activeTab == InvoicesTab)
-    {
-        <SalesOrderInvoices PaymentMode="true" />
-    }
-    else
-    {
         <div class="toolbar-actions mb-3">
             <a class="btn btn-primary" href="/Sales/NewCustomerPayment">
                 <i class="fas fa-plus" aria-hidden="true"></i> New Customer Payment
@@ -119,21 +92,13 @@
                 </div>
             }
         }
-    }
 </div>
 
 @code {
-    private const string InvoicesTab = "invoices";
-    private const string PaymentsTab = "payments";
-
-    // Selected tab; "?tab=payments" opens the payments received list.
-    private string activeTab = InvoicesTab;
-
     private List<SalesReceiptDto> salesReceipts = new();
     private SalesReceiptDto? selectedReceipt;
     private bool isLoading = true;
     private string? errorMessage;
-    private int outstandingInvoiceCount;
 
     // 0 shows payments from all customers.
     private int customerFilter;
@@ -141,6 +106,9 @@
     private string sortBy = nameof(SalesReceiptDto.ReceiptDate);
     private bool sortAscending;
     private string baseApiUrl = string.Empty;
+
+    [Parameter]
+    public EventCallback<int> PaymentCountChanged { get; set; }
 
     private IEnumerable<SalesReceiptDto> FilteredReceipts =>
         customerFilter == 0 ? salesReceipts : salesReceipts.Where(x => x.CustomerId == customerFilter);
@@ -153,15 +121,11 @@
         _ => Order(x => x.ReceiptDate)
     };
 
-    /// <summary>Reads the requested tab and loads payments plus the outstanding invoice count.</summary>
+    /// <summary>Loads the customer payment list.</summary>
     protected override async Task OnInitializedAsync()
     {
         baseApiUrl = Environment.GetEnvironmentVariable("APIURL") ?? "http://localhost:8001/api/";
-        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
-        if (query.TryGetValue("tab", out var tab) && string.Equals(tab.ToString(), PaymentsTab, StringComparison.OrdinalIgnoreCase))
-            activeTab = PaymentsTab;
-
-        await Task.WhenAll(LoadSalesReceipts(), LoadOutstandingInvoiceCount());
+        await LoadSalesReceipts();
     }
 
     /// <summary>Loads all customer payments.</summary>
@@ -173,7 +137,10 @@
             client.Timeout = TimeSpan.FromSeconds(60);
             var response = await client.GetAsync($"{baseApiUrl}sales/salesreceipts");
             if (response.IsSuccessStatusCode)
+            {
                 salesReceipts = await response.Content.ReadFromJsonAsync<List<SalesReceiptDto>>() ?? new();
+                await PaymentCountChanged.InvokeAsync(salesReceipts.Count);
+            }
             else
                 errorMessage = $"Failed to load customer payments. Status: {response.StatusCode}";
         }
@@ -185,29 +152,6 @@
         {
             isLoading = false;
         }
-    }
-
-    /// <summary>Loads the unpaid invoice count for the tab badge; failures leave the badge hidden.</summary>
-    private async Task LoadOutstandingInvoiceCount()
-    {
-        try
-        {
-            var client = ClientFactory.CreateClient();
-            var invoices = await client.GetFromJsonAsync<List<Dto.Sales.OutstandingInvoice>>($"{baseApiUrl}sales/OutstandingInvoices");
-            outstandingInvoiceCount = invoices?.Count ?? 0;
-        }
-        catch (HttpRequestException)
-        {
-        }
-        catch (System.Text.Json.JsonException)
-        {
-        }
-    }
-
-    private void SelectTab(string tab)
-    {
-        activeTab = tab;
-        Navigation.NavigateTo(tab == PaymentsTab ? "/Sales/CustomerPayments?tab=payments" : "/Sales/CustomerPayments", replace: true);
     }
 
     private IEnumerable<SalesReceiptDto> Order<TKey>(Func<SalesReceiptDto, TKey> key) =>

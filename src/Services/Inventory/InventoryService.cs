@@ -107,6 +107,7 @@ namespace Services.Inventory
                 i => i.InventoryAdjustmentAccount,
                 i => i.SalesAccount,
                 i => i.ItemTaxGroup,
+                i => i.ItemTaxGroup.ItemTaxGroupTax,
                 i => i.ItemCategory,
                 i => i.InventoryControlJournals,
                 i => i.PurchaseMeasurement

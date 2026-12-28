@@ -31,5 +31,9 @@ namespace Services.Purchasing
         void SavePayment(int invoiceId, int vendorId, int accountId, decimal amount, DateTime date);
         void SavePurchaseInvoice(PurchaseInvoiceHeader purchaseInvoice, PurchaseOrderHeader purchaseOrder);
         void PostPurchaseInvoice(int invoiceId);
+        List<KeyValuePair<int, decimal>> CalculatePurchaseInvoiceTaxes(IEnumerable<PurchaseInvoiceLine> lines);
+        List<KeyValuePair<int, decimal>> CalculatePurchaseInvoiceShippingTaxes(IEnumerable<PurchaseInvoiceLine> lines, decimal shipping);
+        decimal GetPurchaseInvoiceAmount(PurchaseInvoiceHeader invoice);
+        decimal GetVendorBalance(Vendor vendor);
     }
 }

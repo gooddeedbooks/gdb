@@ -261,7 +261,6 @@
     private void EnableEditMode()
     {
         isEditMode = true;
-        StateHasChanged();
     }
 
     private async Task LoadCustomers()
@@ -461,7 +460,6 @@
     private void AddLineItem()
     {
         lineItems.Add(new LineItem { ItemId = 0, Quantity = 1, Amount = null, Discount = null, MeasurementId = 0 });
-        StateHasChanged();
     }
 
     private async Task SaveQuotation()
@@ -471,7 +469,6 @@
             if (customerId == 0)
             {
                 errorMessage = "Please select a customer.";
-                StateHasChanged();
                 return;
             }
 
@@ -516,13 +513,11 @@
             {
                 var errorContent = await response.Content.ReadAsStringAsync();
                 errorMessage = $"Failed to save quotation. Status: {response.StatusCode}. Response: {errorContent}";
-                StateHasChanged();
             }
         }
         catch (Exception ex)
         {
             errorMessage = $"Error saving quotation: {ex.Message}";
-            StateHasChanged();
         }
     }
 }

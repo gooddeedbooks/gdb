@@ -26,6 +26,7 @@ namespace Core.Domain.Purchases
         }
 
         public string No { get; set; }
+        public string VendorType { get; set; }
         public int? PartyId { get; set; }
         public int? AccountsPayableAccountId { get; set; }
         public int? PurchaseAccountId { get; set; }

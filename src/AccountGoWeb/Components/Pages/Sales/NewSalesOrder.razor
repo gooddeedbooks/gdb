@@ -381,7 +381,6 @@
     {
         lineItems.Add(new LineItem());
         CalculateTotalAmount();
-        StateHasChanged();
     }
 
     private void RemoveLineItem(int index)
@@ -447,13 +446,11 @@
             {
                 var errorContent = await response.Content.ReadAsStringAsync();
                 errorMessage = $"Failed to save sales order. Status: {response.StatusCode}. Response: {errorContent}";
-                StateHasChanged();
             }
         }
         catch (Exception ex)
         {
             errorMessage = $"Error saving sales order: {ex.Message}";
-            StateHasChanged();
         }
     }
 

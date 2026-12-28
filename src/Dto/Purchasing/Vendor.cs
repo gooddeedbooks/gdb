@@ -7,6 +7,9 @@ namespace Dto.Purchasing
     public class Vendor : BaseDto
     {
         public string? No { get; set; }
+        [Required(ErrorMessage = "Select a vendor type."),
+         RegularExpression("^(Company|Individual)$", ErrorMessage = "Select Company or Individual.")]
+        public string? VendorType { get; set; }
         [Required]
         public string? Name { get; set; }
         public string? Email { get; set; }

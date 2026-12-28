@@ -265,38 +265,9 @@ namespace AccountGoWeb.Controllers
             return View(Dto);
         }
 
-        public async System.Threading.Tasks.Task<IActionResult> CustomerPayments()
+        public IActionResult CustomerPayments()
         {
-            ViewBag.PageContentHeader = "Customer Payments";
-            try
-            {
-                using (var client = new HttpClient())
-                {
-                    var baseUri = _configuration!["ApiUrl"];
-                    client.BaseAddress = new Uri(baseUri!);
-                    client.DefaultRequestHeaders.Accept.Clear();
-
-                    var response = await client.GetAsync("sales/salesreceipts");
-                    if (response.IsSuccessStatusCode)
-                    {
-                        var responseJson = await response.Content.ReadAsStringAsync();
-                        return View(model: responseJson);
-                    }
-                    else
-                    {
-                        _logger.LogError("Failed to fetch customer payments. API returned status code: {StatusCode}", response.StatusCode);
-                        ViewBag.ErrorMessage = "Failed to load customer payments. Please try again later.";
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "An error occurred while fetching customer payments.");
-                ViewBag.ErrorMessage = "An unexpected error occurred while loading customer payments.";
-            }
-
-            // Return the view with an error message if the API call fails
-            return View(model: "[]");
+            return RedirectToAction(nameof(SalesOrders), new { tab = "payments" });
         }
 
         [HttpGet]

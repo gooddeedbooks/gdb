@@ -24,7 +24,7 @@
                     Cancel
                 </button>
             }
-            <a href="/Sales/CustomerPayments?tab=payments" class="btn btn-outline-secondary btn-sm">
+            <a href="/Sales/SalesOrders?tab=payments" class="btn btn-outline-secondary btn-sm">
                 <i class="fas fa-arrow-left"></i>
                 Back to Customer Payments
             </a>
@@ -400,7 +400,7 @@
 
             if (response.IsSuccessStatusCode)
             {
-                Navigation.NavigateTo("/Sales/CustomerPayments?tab=payments", forceLoad: true);
+                Navigation.NavigateTo("/Sales/SalesOrders?tab=payments", forceLoad: true);
             }
             else
             {

@@ -10,7 +10,10 @@ namespace Dto.Purchasing
         public int VendorId { get; set; }
         public string? VendorName { get; set; }
         public DateTime InvoiceDate { get; set; }
-        public decimal Amount { get { return GetTotalAmount(); } }
+        public decimal Amount { get { return PostedAmount ?? GetTotalAmount(); } }
+        public decimal? TaxAmount { get; set; } = 0m;
+        public decimal Shipping { get; set; }
+        public decimal? PostedAmount { get; set; }
         public decimal AmountPaid { get; set; }
         public bool IsPaid { get; set; } = false;
         public bool Posted { get; set; }
@@ -28,7 +31,7 @@ namespace Dto.Purchasing
 
         private decimal GetTotalAmount()
         {
-            return GetTotalAmountLessTax();
+            return GetTotalAmountLessTax() + Shipping + TaxAmount.GetValueOrDefault();
         }
 
         private decimal GetTotalAmountLessTax()
@@ -40,7 +43,7 @@ namespace Dto.Purchasing
                 decimal discount = 0;
                 if (line.Discount.HasValue)
                     discount = (line.Discount.Value / 100) > 0 ? (quantityXamount * (line.Discount.Value / 100)) : 0;
-                total += ((line.Amount.Value * line.Quantity.Value) - discount);
+                total += Math.Round((line.Amount.Value * line.Quantity.Value) - discount, 2, MidpointRounding.ToEven);
             }
             return total;
         }
@@ -48,6 +51,8 @@ namespace Dto.Purchasing
 
     public class PurchaseInvoiceLine : BaseDto
     {
+        public int? PurchaseOrderLineId { get; set; }
+        public int? MeasurementId { get; set; }
         public int? ItemId { get; set; }
         public int? TaxGroupId { get; set; }
         public decimal? Quantity { get; set; }

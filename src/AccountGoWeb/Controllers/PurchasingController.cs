@@ -131,6 +131,10 @@ namespace AccountGoWeb.Controllers
             else
             {
                 purchaseOrderModel = GetAsync<PurchaseOrder>("Purchasing/PurchaseOrder?id=" + id).Result;
+                if (!string.IsNullOrWhiteSpace(purchaseOrderModel?.No))
+                {
+                    ViewBag.PageContentHeader = $"Purchase Order - {purchaseOrderModel.No}";
+                }
             }
 
             ViewBag.Vendors = Models.SelectListItemHelper.Vendors();
@@ -247,17 +251,12 @@ namespace AccountGoWeb.Controllers
             {
                 ViewBag.PageContentHeader = "New Vendor";
                 vendorModel = new Dto.Purchasing.Vendor();
-                vendorModel.No = new System.Random().Next(1, 99999).ToString(); // TODO: Replace with system generated numbering.
             }
             else
             {
                 ViewBag.PageContentHeader = "Vendor Card";
                 vendorModel = GetAsync<Dto.Purchasing.Vendor>("purchasing/vendor?id=" + id).Result;
             }
-
-            ViewBag.Accounts = Models.SelectListItemHelper.Accounts();
-            ViewBag.TaxGroups = Models.SelectListItemHelper.TaxGroups();
-            ViewBag.PaymentTerms = Models.SelectListItemHelper.PaymentTerms();
 
             return View(vendorModel);
         }
@@ -274,13 +273,6 @@ namespace AccountGoWeb.Controllers
 
                 return RedirectToAction("Vendors");
             }
-            else
-            {
-                ViewBag.Accounts = Models.SelectListItemHelper.Accounts();
-                ViewBag.TaxGroups = Models.SelectListItemHelper.TaxGroups();
-                ViewBag.PaymentTerms = Models.SelectListItemHelper.PaymentTerms();
-            }
-
             if (vendorModel.Id == -1)
                 ViewBag.PageContentHeader = "New Vendor";
             else

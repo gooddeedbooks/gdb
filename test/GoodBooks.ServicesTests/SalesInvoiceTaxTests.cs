@@ -60,14 +60,17 @@ namespace GoodBooks.ServicesTests
         }
 
         [Theory]
-        [InlineData(false, 0)]
-        [InlineData(false, 10)]
-        [InlineData(true, 0)]
-        [InlineData(true, 10)]
-        public void Posting_ExclusiveTaxAndShipping_BalancesReceivableRevenueAndTax(bool directAdd, decimal discount)
+        [InlineData(false, 0, true, true)]
+        [InlineData(false, 10, true, true)]
+        [InlineData(true, 0, true, true)]
+        [InlineData(true, 10, true, true)]
+        [InlineData(false, 0, false, true)]
+        [InlineData(false, 0, true, false)]
+        public void Posting_ExclusiveTaxAndShipping_HandlesLedgerConfiguration(bool directAdd, decimal discount, bool shippingConfigured, bool ledgerValid)
         {
             taxes.Setup(s => s.GetCustomerTaxes(9)).Returns(new[] { new Tax { Id = 1, Rate = 14, SalesAccountId = 30 } });
             var invoice = Invoice(350, 15, discount);
+            invoice.No = "123";
             var ledger = new GeneralLedgerHeader();
             var financial = new Mock<IFinancialService>();
             financial.Setup(s => s.ComputeSalesInvoiceTaxes(invoice)).Returns(() => Financial().ComputeSalesInvoiceTaxes(invoice));
@@ -78,7 +81,7 @@ namespace GoodBooks.ServicesTests
                 .Returns((DrOrCrSide side, int account, decimal amount) =>
                     new GeneralLedgerLine { DrCr = side, AccountId = account, Amount = amount });
             financial.Setup(s => s.ValidateGeneralLedgerEntry(ledger)).Returns(() =>
-                ledger.GeneralLedgerLines.Where(l => l.DrCr == DrOrCrSide.Dr).Sum(l => l.Amount) ==
+                ledgerValid && ledger.GeneralLedgerLines.Where(l => l.DrCr == DrOrCrSide.Dr).Sum(l => l.Amount) ==
                 ledger.GeneralLedgerLines.Where(l => l.DrCr == DrOrCrSide.Cr).Sum(l => l.Amount));
 
             var item = new Item
@@ -99,7 +102,11 @@ namespace GoodBooks.ServicesTests
             var settings = new Mock<IRepository<GeneralLedgerSetting>>();
             settings.Setup(r => r.Table).Returns(new[]
             {
-                new GeneralLedgerSetting { ShippingChargeAccount = new Account { Id = 40 } }
+                new GeneralLedgerSetting
+                {
+                    ShippingChargeAccountId = shippingConfigured ? 40 : null,
+                    ShippingChargeAccount = directAdd ? new Account { Id = 40 } : null
+                }
             }.AsQueryable());
             var sequences = new Mock<IRepository<SequenceNumber>>();
             sequences.Setup(r => r.Table).Returns(Array.Empty<SequenceNumber>().AsQueryable());
@@ -115,12 +122,35 @@ namespace GoodBooks.ServicesTests
                 Mock.Of<ISalesOrderRepository>(), Mock.Of<IRepository<CustomerContact>>(),
                 Mock.Of<IRepository<VendorContact>>(), NullLogger<SalesService>.Instance, Mock.Of<IMapper>());
 
+            if (!shippingConfigured)
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => service.PostSalesInvoice(1));
+                Assert.Contains("shipping charge account", error.Message);
+                Assert.Null(invoice.GeneralLedgerHeader);
+                invoices.Verify(r => r.Update(It.IsAny<SalesInvoiceHeader>()), Times.Never);
+                return;
+            }
+
+            if (!ledgerValid)
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => service.PostSalesInvoice(1));
+                Assert.Contains("general ledger entry is invalid", error.Message);
+                Assert.Null(invoice.GeneralLedgerHeader);
+                invoices.Verify(r => r.Update(It.IsAny<SalesInvoiceHeader>()), Times.Never);
+                return;
+            }
+
             if (directAdd)
                 service.AddSalesInvoice(invoice, 1, null);
             else
                 service.PostSalesInvoice(1);
 
             Assert.Same(ledger, invoice.GeneralLedgerHeader);
+            if (!directAdd)
+            {
+                Assert.Equal("123", invoice.No);
+                invoices.Verify(r => r.Update(invoice), Times.Once);
+            }
             Assert.Equal(discount == 0 ? 416.10m : 376.20m,
                 Assert.Single(ledger.GeneralLedgerLines, l => l.AccountId == 10).Amount);
             Assert.Equal(discount == 0 ? 51.10m : 46.20m,

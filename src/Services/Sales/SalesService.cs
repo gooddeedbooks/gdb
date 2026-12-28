@@ -313,7 +313,8 @@ namespace Services.Sales
                 inv => inv.Customer.CustomerAdvancesAccount,
                 inv => inv.Customer.AccountsReceivableAccount,
                 inv => inv.CustomerAllocations,
-                inv => inv.SalesInvoiceLines)
+                inv => inv.SalesInvoiceLines,
+                inv => inv.GeneralLedgerHeader.GeneralLedgerLines)
                 .Where(inv => inv.Id == id)
                 .FirstOrDefault();
 
@@ -362,7 +363,8 @@ namespace Services.Sales
             var receipt = _salesReceiptRepo.GetAllIncluding(r => r.Customer,
                 r => r.CustomerAllocations,
                 r => r.SalesReceiptLines,
-                r => r.Customer.Party)
+                r => r.Customer.Party,
+                r => r.GeneralLedgerHeader.GeneralLedgerLines)
                 .Where(r => r.Id == id).FirstOrDefault();
 
             return receipt;
@@ -396,12 +398,16 @@ namespace Services.Sales
             {
                 foreach (var invoice in customer.SalesInvoices)
                 {
-                    invoice.SalesInvoiceLines = GetSalesInvoiceById(invoice.Id).SalesInvoiceLines;
+                    var detail = GetSalesInvoiceById(invoice.Id);
+                    invoice.SalesInvoiceLines = detail.SalesInvoiceLines;
+                    invoice.GeneralLedgerHeader = detail.GeneralLedgerHeader;
                 }
 
                 foreach (var receipt in customer.SalesReceipts)
                 {
-                    receipt.SalesReceiptLines = GetSalesReceiptById(receipt.Id).SalesReceiptLines;
+                    var detail = GetSalesReceiptById(receipt.Id);
+                    receipt.SalesReceiptLines = detail.SalesReceiptLines;
+                    receipt.GeneralLedgerHeader = detail.GeneralLedgerHeader;
                 }
             }
 
@@ -896,8 +902,20 @@ namespace Services.Sales
         {
             var salesInvoice = GetSalesInvoiceById(invoiceId);
 
+            if (salesInvoice == null)
+                throw new InvalidOperationException($"Sales invoice {invoiceId} was not found.");
+
             if (salesInvoice.GeneralLedgerHeaderId.HasValue)
                 throw new Exception("Invoice is already posted. Update is not allowed.");
+
+            int? shippingAccountId = null;
+            if (salesInvoice.ShippingHandlingCharge > 0)
+            {
+                var setting = GetGeneralLedgerSetting();
+                if (setting == null || !setting.ShippingChargeAccountId.HasValue)
+                    throw new InvalidOperationException("Configure a shipping charge account in general ledger settings before posting this invoice.");
+                shippingAccountId = setting.ShippingChargeAccountId.Value;
+            }
 
             decimal totalAmount = 0;
 
@@ -975,16 +993,12 @@ namespace Services.Sales
 
             if (salesInvoice.ShippingHandlingCharge > 0)
             {
-                var shippingHandlingAccount = base.GetGeneralLedgerSetting().ShippingChargeAccount;
-                var creditShippingHandlingAccount = _financialService.CreateGeneralLedgerLine(DrOrCrSide.Cr, shippingHandlingAccount.Id, Math.Round(salesInvoice.ShippingHandlingCharge, 2, MidpointRounding.ToEven));
+                var creditShippingHandlingAccount = _financialService.CreateGeneralLedgerLine(DrOrCrSide.Cr, shippingAccountId.Value, Math.Round(salesInvoice.ShippingHandlingCharge, 2, MidpointRounding.ToEven));
                 glHeader.GeneralLedgerLines.Add(creditShippingHandlingAccount);
             }
 
             if (_financialService.ValidateGeneralLedgerEntry(glHeader))
             {
-                salesInvoice.No = GetNextNumber(SequenceNumberTypes.SalesInvoice).ToString();
-                salesInvoice.GeneralLedgerHeader = glHeader;
-
                 // Debit = COGS, Credit = Inventory
                 var debitAccounts = new List<KeyValuePair<int, decimal>>();
                 var creditAccounts = new List<KeyValuePair<int, decimal>>();
@@ -1018,9 +1032,13 @@ namespace Services.Sales
 
                 if (_financialService.ValidateGeneralLedgerEntry(glHeader))
                 {
+                    salesInvoice.GeneralLedgerHeader = glHeader;
                     _salesInvoiceRepo.Update(salesInvoice);
+                    return;
                 }
             }
+
+            throw new InvalidOperationException("The invoice could not be posted because its general ledger entry is invalid.");
         }
 
         public Contact GetContacyById(int id)

@@ -323,7 +323,7 @@
 
     private async Task ConfirmDeleteTax(int taxId)
     {
-        bool confirmed = await JSRuntime.InvokeAsync<bool>("confirmDialog.show", "Are you sure you want to delete this tax?");
+        bool confirmed = await ConfirmAsync("Are you sure you want to delete this tax?");
         if (confirmed)
         {
             try
@@ -354,7 +354,7 @@
 
     private async Task ConfirmDeleteTaxGroup(int groupId)
     {
-        bool confirmed = await JSRuntime.InvokeAsync<bool>("confirmDialog.show", "Are you sure you want to delete this tax group?");
+        bool confirmed = await ConfirmAsync("Are you sure you want to delete this tax group?");
         if (confirmed)
         {
             try
@@ -386,7 +386,7 @@
 
     private async Task ConfirmDeleteItemTaxGroup(int groupId)
     {
-        bool confirmed = await JSRuntime.InvokeAsync<bool>("confirmDialog.show", "Are you sure you want to delete this item tax group?");
+        bool confirmed = await ConfirmAsync("Are you sure you want to delete this item tax group?");
         if (confirmed)
         {
             try
@@ -408,6 +408,19 @@
             {
                 Console.WriteLine($"Error deleting item tax group: {ex.Message}");
             }
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string message)
+    {
+        try
+        {
+            return await JSRuntime.InvokeAsync<bool>("confirmDialog.show", message);
+        }
+        catch (JSException ex)
+        {
+            Console.Error.WriteLine($"Unable to show the confirmation dialog: {ex.Message}");
+            throw;
         }
     }
 

@@ -16,7 +16,7 @@
     margin: 0;
     font-size: 2rem;
     font-weight: 650;
-    color: #fff;
+    color: var(--agw-text-primary, #fff);
 }
 
 .panel-card {

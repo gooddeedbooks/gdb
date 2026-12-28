@@ -197,6 +197,14 @@ namespace Api.Data
                 .Property(p => p.ShippingHandlingCharge)
                 .HasColumnType("decimal(18, 2)");
 
+            builder.Entity<PurchaseInvoiceHeader>()
+                .Property(p => p.ShippingHandlingCharge)
+                .HasColumnType("decimal(18, 2)");
+
+            builder.Entity<PurchaseInvoiceHeader>()
+                .Property(p => p.PostedTaxAmount)
+                .HasColumnType("decimal(18, 2)");
+
             builder.Entity<SalesInvoiceLine>()
                 .Property(p => p.Amount)
                 .HasColumnType("decimal(18, 2)");

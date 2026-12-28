@@ -9,10 +9,30 @@
     background-color: #343a40;
 }
 
+.invoice-total-banner {
+    background: linear-gradient(135deg, #35479a 0%, #513782 100%);
+}
+
+.invoice-total-text {
+    color: #fff;
+}
+
+.invoice-form-wrapper .table-container {
+    overflow-x: auto;
+}
+
 .invoice-form-wrapper .table-container .table {
     --bs-table-hover-bg: transparent;
     --bs-table-active-bg: transparent;
     --bs-table-striped-bg: transparent;
+}
+
+.invoice-form-wrapper ::deep .invoice-shipping-input {
+    min-width: 7rem;
+}
+
+.invoice-form-wrapper ::deep .invoice-tax-select {
+    min-width: 14rem;
 }
 
 .invoice-form-wrapper .table-container table tbody tr,

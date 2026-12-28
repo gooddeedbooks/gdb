@@ -174,6 +174,7 @@ namespace Api.Controllers
                     {
                         Id = customer.Id,
                         No = customer.No,
+                        PaymentTermId = customer.PaymentTermId,
                     };
 
                     customerDto.Name = customer.Party.Name;
@@ -181,7 +182,11 @@ namespace Api.Controllers
                     customerDto.Website = customer.Party.Website;
                     customerDto.Phone = customer.Party.Phone;
                     customerDto.Fax = customer.Party.Fax;
-                    customerDto.Balance = customer.Balance;
+                    var activity = CustomerActivity.Create(customer.SalesInvoices, customer.SalesReceipts);
+                    var balance = Dto.Reports.CustomerActivityBalance.Calculate(activity);
+                    if (!balance.HasValue)
+                        throw new InvalidOperationException($"The balance for customer {customer.No} cannot be calculated from its posted ledger entries.");
+                    customerDto.Balance = balance.Value;
                     customerDto.PrepaymentAccountId = customer.CustomerAdvancesAccountId;
                     customerDto.Contact = customer.PrimaryContact.FirstName + " " + customer.PrimaryContact.LastName;
                     customerDto.TaxGroup = customer.TaxGroup == null ? string.Empty : customer.TaxGroup.Description;
@@ -192,7 +197,8 @@ namespace Api.Controllers
             }
             catch (Exception ex)
             {
-                return new ObjectResult(ex);
+                _logger.LogError(ex, "Failed to load customer balances.");
+                return StatusCode(500, "Unable to load customer balances from posted transactions.");
             }
         }
 
@@ -794,11 +800,8 @@ namespace Api.Controllers
             {
                 if (!ModelState.IsValid)
                 {
-                    errors = new string[ModelState.ErrorCount];
-                    foreach (var val in ModelState.Values)
-                        for (int i = 0; i < ModelState.ErrorCount; i++)
-                            errors[i] = val.Errors[i].ErrorMessage;
-
+                    errors = ModelState.Values.SelectMany(value => value.Errors)
+                        .Select(error => error.ErrorMessage).ToArray();
                     return new BadRequestObjectResult(errors);
                 }
 
@@ -808,6 +811,7 @@ namespace Api.Controllers
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Failed to post sales invoice {InvoiceId}", salesInvoiceDto.Id);
                 errors = new string[1] { ex.InnerException != null ? ex.InnerException.Message : ex.Message };
                 return new BadRequestObjectResult(errors);
             }

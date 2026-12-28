@@ -44,11 +44,15 @@ else if (purchaseInvoice is null)
 else
 {
     <div>
-        @if (InvoiceId > 0)
+        @if (InvoiceId > 0 && !purchaseInvoice.Posted)
         {
-            <button type="button" class="btn btn-primary btn-sm" @onclick="ToggleEdit" disabled="@(!isViewMode)">
+            <button type="button" class="btn btn-primary btn-sm" @onclick="ToggleEdit">
                 <i class="fas fa-edit"></i> @(isViewMode ? "Edit" : "Cancel")
             </button>
+        }
+        @if (InvoiceId > 0)
+        {
+            <span class="badge @(purchaseInvoice.Posted ? "bg-success" : "bg-secondary")">@(purchaseInvoice.Posted ? "Posted" : "Unposted")</span>
         }
     </div>
 
@@ -69,14 +73,19 @@ else
         <div class="alert alert-success">Vendor invoice saved successfully!</div>
     }
 
+    @if (taxError != null)
+    {
+        <div class="alert alert-danger" role="alert">@taxError</div>
+    }
+
     @* ── Invoice Total Banner ── *@
     <div class="card mb-3 mt-2 border-0 shadow-sm">
         <div class="card-body py-2 d-flex align-items-center justify-content-between invoice-total-banner">
-            <span class="text-white fw-semibold fs-6">
+            <span class="invoice-total-text fw-semibold fs-6">
                 <i class="fas fa-file-text-o me-2"></i>Invoice Total
             </span>
-            <span class="text-white fw-bold fs-5">
-                $@InvoiceTotal.ToString("N2")
+            <span class="invoice-total-text fw-bold fs-5">
+                @FormattedInvoiceTotal
             </span>
         </div>
     </div>
@@ -92,7 +101,7 @@ else
                                 @* Bug 4 fix: use ValueChanged so we can clear FromPurchaseOrderId when vendor changes *@
                                 <InputSelect class="form-control" Value="purchaseInvoice.VendorId"
                                              ValueChanged="@((int val) => OnVendorChanged(val))"
-                                             ValueExpression="@(() => purchaseInvoice.VendorId)" disabled="@isViewMode">
+                                             ValueExpression="@(() => purchaseInvoice.VendorId)" disabled="@(isViewMode || InvoiceId > 0)">
                                     <option value="0">-- Select Vendor --</option>
                                     @if (vendors != null)
                                     {
@@ -160,7 +169,9 @@ else
                                     }
                                     else
                                     {
-                                        <InputSelect class="form-control" @bind-Value="purchaseInvoice.FromPurchaseOrderId">
+                                        <InputSelect class="form-control" Value="purchaseInvoice.FromPurchaseOrderId"
+                                                     ValueChanged="@((int? value) => OnPurchaseOrderChanged(value))"
+                                                     ValueExpression="@(() => purchaseInvoice.FromPurchaseOrderId)" disabled="@(InvoiceId > 0)">
                                             <option value="">-- Select Purchase Order --</option>
                                             @if (allPurchaseOrders != null)
                                             {
@@ -178,13 +189,13 @@ else
 
                         <div class="table-container">
                             <table class="table">
-                                <thead>
+                                <thead class="thead-dark">
                                     <tr>
                                         <th>Item</th>
                                         <th>Quantity</th>
-                                        <th>Amount</th>
-                                        <th>Discount</th>
-                                        <th>Tax</th>
+                                        <th>Unit Price</th>
+                                        <th>Unit</th>
+                                        <th>Discount %</th>
                                         @if (!isViewMode)
                                         {
                                             <th>Actions</th>
@@ -198,7 +209,7 @@ else
                                         var index = i;
                                         <tr class="bg-transparent-important">
                                             <td class="bg-transparent-important">
-                                                <InputSelect class="form-control" @bind-Value="line.ItemId" disabled="@isViewMode">
+                                                <InputSelect class="form-control" @bind-Value="line.ItemId" disabled>
                                                     <option value="0">-- Select Item --</option>
                                                     @if (items != null)
                                                     {
@@ -211,30 +222,20 @@ else
                                             </td>
                                             <td class="bg-transparent-important">
                                                 @* Bug 3 fix: added @oninput to live-update the running total *@
-                                                <InputNumber class="form-control" @bind-Value="line.Quantity" disabled="@isViewMode"
+                                                <InputNumber class="form-control" @bind-Value="line.Quantity" @bind-Value:after="RecalculateTax" disabled="@isViewMode"
                                                              placeholder="1" @oninput="() => StateHasChanged()" />
                                             </td>
                                             <td class="bg-transparent-important">
-                                                <InputNumber class="form-control" @bind-Value="line.Amount" disabled="@isViewMode"
+                                                <InputNumber class="form-control" @bind-Value="line.Amount" disabled
                                                              placeholder="0.00" @oninput="() => StateHasChanged()" />
+                                            </td>
+                                            <td class="bg-transparent-important">
+                                                @(measurements?.FirstOrDefault(m => m.Value == line.MeasurementId?.ToString())?.Text ?? "-")
                                             </td>
                                             <td class="bg-transparent-important">
                                                 @* Bug 3 fix: added @oninput to live-update the running total *@
-                                                <InputNumber class="form-control" @bind-Value="line.Discount" disabled="@isViewMode"
+                                                <InputNumber class="form-control" @bind-Value="line.Discount" @bind-Value:after="RecalculateTax" disabled="@isViewMode"
                                                              placeholder="0.00" @oninput="() => StateHasChanged()" />
-                                            </td>
-                                            <td class="bg-transparent-important">
-                                                <InputSelect class="form-control" @bind-Value="line.TaxGroupId"
-                                                             disabled="@isViewMode">
-                                                    <option value="0">-- Select Tax --</option>
-                                                    @if (taxGroups != null)
-                                                    {
-                                                        @foreach (var tg in taxGroups)
-                                                        {
-                                                            <option value="@tg.Value">@tg.Text</option>
-                                                        }
-                                                    }
-                                                </InputSelect>
                                             </td>
                                             @if (!isViewMode)
                                             {
@@ -248,19 +249,48 @@ else
                                             }
                                         </tr>
                                     }
-                                    @if (!isViewMode)
+                                    @if (!isViewMode && InvoiceId > 0 && purchaseInvoice.FromPurchaseOrderId.HasValue)
                                     {
                                         <tr>
                                             <td colspan="6">
-                                                <button type="button" class="btn btn-primary btn-sm" @onclick="AddLine">Add
-                                                    Row</button>
-                                                </td>
-                                            </tr>
-                                        }
-                                        @* ── Running Total Row ── *@
+                                                <button type="button" class="btn btn-primary btn-sm"
+                                                        @onclick="() => OnPurchaseOrderChanged(purchaseInvoice.FromPurchaseOrderId, true)">Add remaining order lines</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                        <tr>
+                                            <td colspan="2" class="text-end pe-3 text-themed">Shipping ($):</td>
+                                            <td><InputNumber class="form-control invoice-shipping-input" @bind-Value="ShippingInput"
+                                                @bind-Value:after="RecalculateTax" disabled="@isViewMode"
+                                                @oninput="OnShippingInput" min="0" step="0.01" aria-label="Shipping amount" /></td>
+                                            <td colspan="@(isViewMode ? 2 : 3)"></td>
+                                        </tr>
+                                        <tr>
+                                            <td colspan="2" class="text-end pe-3 text-themed">Tax:</td>
+                                            <td colspan="2">
+                                                <InputSelect class="form-control invoice-tax-select" Value="InvoiceTaxGroup"
+                                                    ValueChanged="@((int? value) => OnInvoiceTaxChanged(value))"
+                                                    ValueExpression="@(() => InvoiceTaxGroup)" disabled="@(isViewMode || purchaseInvoice.PurchaseInvoiceLines.Count == 0)"
+                                                    aria-label="Invoice tax">
+                                                    @if (InvoiceTaxGroup == -1)
+                                                    {
+                                                        <option value="-1" disabled>Mixed (existing line taxes)</option>
+                                                    }
+                                                    <option value="0">-- Select Tax --</option>
+                                                    @if (taxGroups != null)
+                                                    {
+                                                        @foreach (var tg in taxGroups)
+                                                        {
+                                                            <option value="@tg.Value">@tg.Text</option>
+                                                        }
+                                                    }
+                                                </InputSelect>
+                                            </td>
+                                            <td colspan="@(isViewMode ? 1 : 2)" class="text-themed" aria-live="polite">@FormattedTaxAmount</td>
+                                        </tr>
                                         <tr class="table-light fw-bold border-top">
-                                            <td colspan="2" class="text-end pe-3 text-themed">Running Total:</td>
-                                            <td class="text-themed">$@InvoiceTotal.ToString("N2")</td>
+                                            <td colspan="2" class="text-end pe-3 text-themed">Invoice Total:</td>
+                                            <td class="text-themed">@FormattedInvoiceTotal</td>
                                             <td colspan="@(isViewMode ? 2 : 3)"></td>
                                         </tr>
                                     </tbody>
@@ -271,7 +301,7 @@ else
                         <div class="col-md-9 mt-3">
                             @if (!isViewMode)
                             {
-                                <button type="submit" class="btn btn-primary btn-sm pull-left" disabled="@isSaving">
+                                <button type="submit" class="btn btn-primary btn-sm pull-left" disabled="@(isSaving || isCalculatingTax || taxError != null)">
                                     @(isSaving ? "Saving..." : "Save")
                                 </button>
                             }
@@ -286,21 +316,50 @@ else
 @code {
     [Parameter]
     public int InvoiceId { get; set; } = 0;
+    [Parameter]
+    public int PurchaseOrderId { get; set; }
 
     private PurchaseInvoiceDto? purchaseInvoice;
-    private List<SelectListItem>? vendors, items, taxGroups;
+    private List<SelectListItem>? vendors, items, taxGroups, measurements;
     private List<PurchaseOrderDto>? allPurchaseOrders;
     private bool loadError, saveError, saveSuccess, isViewMode = true, isSaving = false;
     private string? errorMessage;
+    private string? taxError;
+    private bool isCalculatingTax;
+    private int taxRequestVersion;
+    private decimal taxAmount;
+
+    private decimal? ShippingInput
+    {
+        get => purchaseInvoice?.Shipping;
+        set
+        {
+            if (purchaseInvoice != null) purchaseInvoice.Shipping = value ?? 0;
+        }
+    }
 
     // Bug 5 fix: snapshot of original data so Cancel can revert
     private string? _originalInvoiceSnapshot;
 
-    // Running total — Quantity × Amount × (1 − Discount/100)
     private decimal InvoiceTotal =>
-        purchaseInvoice?.PurchaseInvoiceLines
+        (purchaseInvoice?.PurchaseInvoiceLines
             ?.Where(l => l.Amount.HasValue && l.Quantity.HasValue)
-            .Sum(l => (l.Quantity ?? 0) * (l.Amount ?? 0) * (1 - (l.Discount ?? 0) / 100)) ?? 0;
+            .Sum(l => Math.Round((l.Quantity ?? 0) * (l.Amount ?? 0) * (1 - (l.Discount ?? 0) / 100), 2, MidpointRounding.ToEven)) ?? 0)
+        + (purchaseInvoice?.Shipping ?? 0) + taxAmount;
+    private int? InvoiceTaxGroup
+    {
+        get
+        {
+            var groups = purchaseInvoice?.PurchaseInvoiceLines.Select(line => line.TaxGroupId.GetValueOrDefault()).Distinct().ToList();
+            return groups == null || groups.Count == 0 ? 0 : groups.Count == 1 ? groups[0] : -1;
+        }
+    }
+    private string FormattedInvoiceTotal => isCalculatingTax ? "Calculating..." : taxError != null ? "Unavailable" :
+        "$" + (purchaseInvoice?.Posted == true ? purchaseInvoice.Amount : InvoiceTotal).ToString("N2");
+    private string FormattedTaxAmount => isCalculatingTax ? "Calculating..." : taxError != null ? "Unavailable" :
+        purchaseInvoice?.Posted == true
+            ? purchaseInvoice.TaxAmount.HasValue ? "$" + purchaseInvoice.TaxAmount.Value.ToString("N2") : "Unavailable"
+            : "$" + taxAmount.ToString("N2");
 
     public class SelectListItem { public string Value { get; set; } = ""; public string Text { get; set; } = ""; }
 
@@ -311,11 +370,23 @@ else
         {
             await LoadPurchaseInvoice(InvoiceId);
             isViewMode = true;
+            if (purchaseInvoice != null && !purchaseInvoice.Posted) await RecalculateTax();
         }
         else
         {
             InitializeNewInvoice();
             isViewMode = false;
+            if (PurchaseOrderId > 0)
+            {
+                var order = allPurchaseOrders?.FirstOrDefault(po => po.Id == PurchaseOrderId);
+                if (order == null)
+                {
+                    loadError = true;
+                    return;
+                }
+                purchaseInvoice!.VendorId = order.VendorId;
+                await OnPurchaseOrderChanged(PurchaseOrderId);
+            }
         }
     }
 
@@ -345,10 +416,7 @@ else
             AmountPaid = 0,
             IsPaid = false,
             Posted = false,
-            PurchaseInvoiceLines = new List<PurchaseInvoiceLineDto>
-            {
-                new PurchaseInvoiceLineDto { Quantity = 1, Amount = null, Discount = null }
-            }
+            PurchaseInvoiceLines = new List<PurchaseInvoiceLineDto>()
         };
     }
 
@@ -404,6 +472,13 @@ true
                     PropertyNameCaseInsensitive = true
                 });
             }
+
+            var measurementResponse = await client.GetAsync($"{apiurl}common/measurements");
+            measurementResponse.EnsureSuccessStatusCode();
+            var measurementJson = await measurementResponse.Content.ReadAsStringAsync();
+            var measurementList = JsonSerializer.Deserialize<List<MeasurementDto>>(measurementJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            measurements = measurementList?.Select(m => new SelectListItem { Value = m.Id.ToString(), Text = m.Description ?? "" }).ToList();
         }
         catch (Exception)
         {
@@ -411,6 +486,7 @@ true
             items = new List<SelectListItem>();
             taxGroups = new List<SelectListItem>();
             allPurchaseOrders = new List<PurchaseOrderDto>();
+            measurements = new List<SelectListItem>();
         }
     }
 
@@ -475,6 +551,14 @@ true
 
     private async Task HandleSubmit()
     {
+        if (isCalculatingTax || taxError != null) return;
+        if (purchaseInvoice?.Posted == true)
+        {
+            saveError = true;
+            errorMessage = "Posted invoices cannot be edited.";
+            return;
+        }
+
         try
         {
             isSaving = true;
@@ -539,16 +623,73 @@ true
     }
 
     // Bug 4 fix: clear FromPurchaseOrderId when vendor changes so a stale PO ID isn't sent
-    private void OnVendorChanged(int value)
+    private async Task OnVendorChanged(int value)
     {
         if (purchaseInvoice is null) return;
         purchaseInvoice.VendorId = value;
         purchaseInvoice.FromPurchaseOrderId = null;
+        purchaseInvoice.PurchaseInvoiceLines.Clear();
+        await RecalculateTax();
+    }
+
+    private async Task OnPurchaseOrderChanged(int? id, bool append = false)
+    {
+        if (purchaseInvoice == null) return;
+        var existingTaxGroup = InvoiceTaxGroup;
+        if (!append)
+        {
+            purchaseInvoice.FromPurchaseOrderId = id;
+            purchaseInvoice.PurchaseInvoiceLines.Clear();
+        }
+        saveError = false;
+        if (!id.HasValue)
+        {
+            await RecalculateTax();
+            return;
+        }
+
+        try
+        {
+            string apiurl = Configuration["ApiUrl"] ?? "http://localhost:8001/api/";
+            var client = ClientFactory.CreateClient();
+            var response = await client.GetAsync($"{apiurl}purchasing/purchaseorder?id={id.Value}");
+            response.EnsureSuccessStatusCode();
+            var json = await response.Content.ReadAsStringAsync();
+            var order = JsonSerializer.Deserialize<PurchaseOrderDto>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (purchaseInvoice.FromPurchaseOrderId != id) return;
+            if (order == null || order.VendorId != purchaseInvoice.VendorId)
+                throw new InvalidOperationException("The selected purchase order could not be loaded for this vendor.");
+            var addedLines = order.PurchaseOrderLines
+                .Where(line => line.RemainingQtyToInvoice > 0 &&
+                    !purchaseInvoice.PurchaseInvoiceLines.Any(existing => existing.PurchaseOrderLineId == line.Id))
+                .Select(line => new PurchaseInvoiceLineDto
+                {
+                    PurchaseOrderLineId = line.Id,
+                    ItemId = line.ItemId,
+                    MeasurementId = line.MeasurementId,
+                    Quantity = line.RemainingQtyToInvoice,
+                    Amount = line.Amount,
+                    Discount = line.Discount,
+                    TaxGroupId = line.TaxGroupId
+                }).ToList();
+            if (append && existingTaxGroup >= 0)
+                foreach (var line in addedLines) line.TaxGroupId = existingTaxGroup > 0 ? existingTaxGroup : null;
+            purchaseInvoice.PurchaseInvoiceLines.AddRange(addedLines);
+            await RecalculateTax();
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is System.Text.Json.JsonException || ex is InvalidOperationException)
+        {
+            if (purchaseInvoice.FromPurchaseOrderId != id) return;
+            if (!append) purchaseInvoice.FromPurchaseOrderId = null;
+            saveError = true;
+            errorMessage = $"Unable to load purchase order: {ex.Message}";
+        }
     }
 
     // Bug 5 fix: revert in-memory changes to the snapshot when the user clicks Cancel
-    private void ToggleEdit()
+    private async Task ToggleEdit()
     {
+        if (purchaseInvoice?.Posted == true) return;
         if (!isViewMode && _originalInvoiceSnapshot != null)
         {
             purchaseInvoice = JsonSerializer.Deserialize<PurchaseInvoiceDto>(
@@ -556,17 +697,77 @@ true
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         }
         isViewMode = !isViewMode;
+        if (purchaseInvoice?.Posted == false) await RecalculateTax();
     }
 
-    private void AddLine()
-    {
-        purchaseInvoice?.PurchaseInvoiceLines?.Add(new PurchaseInvoiceLineDto { Quantity = 1, Amount = null, Discount = null });
-    }
-
-    private void RemoveLine(int index)
+    private async Task RemoveLine(int index)
     {
         if (purchaseInvoice?.PurchaseInvoiceLines != null && purchaseInvoice.PurchaseInvoiceLines.Count > 1)
+        {
             purchaseInvoice.PurchaseInvoiceLines.RemoveAt(index);
+            await RecalculateTax();
+        }
+    }
+
+    private async Task OnInvoiceTaxChanged(int? taxGroupId)
+    {
+        if (purchaseInvoice == null || taxGroupId < 0) return;
+        foreach (var line in purchaseInvoice.PurchaseInvoiceLines)
+            line.TaxGroupId = taxGroupId > 0 ? taxGroupId : null;
+        await RecalculateTax();
+    }
+
+    private async Task OnShippingInput(ChangeEventArgs args)
+    {
+        if (purchaseInvoice != null && string.IsNullOrWhiteSpace(args.Value?.ToString()))
+        {
+            purchaseInvoice.Shipping = 0;
+            await RecalculateTax();
+        }
+    }
+
+    private async Task RecalculateTax()
+    {
+        var version = ++taxRequestVersion;
+        taxError = null;
+        if (purchaseInvoice != null && (purchaseInvoice.Shipping < 0 || decimal.Round(purchaseInvoice.Shipping, 2) != purchaseInvoice.Shipping))
+        {
+            taxError = "Shipping must be a non-negative amount with at most two decimal places.";
+            isCalculatingTax = false;
+            return;
+        }
+        if (purchaseInvoice == null || !purchaseInvoice.PurchaseInvoiceLines.Any(line => line.TaxGroupId.GetValueOrDefault() > 0))
+        {
+            taxAmount = 0;
+            isCalculatingTax = false;
+            return;
+        }
+        isCalculatingTax = true;
+        try
+        {
+            string apiurl = Configuration["ApiUrl"] ?? "http://localhost:8001/api/";
+            var client = ClientFactory.CreateClient();
+            var json = JsonSerializer.Serialize(purchaseInvoice);
+            using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync($"{apiurl}purchasing/CalculatePurchaseInvoiceTax", content);
+            var responseBody = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(responseBody)
+                    ? $"The tax service returned {response.StatusCode}."
+                    : responseBody);
+            var result = JsonSerializer.Deserialize<TaxResult>(responseBody,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (result == null) throw new InvalidOperationException("The tax calculation returned no result.");
+            if (version == taxRequestVersion) taxAmount = result.Amount;
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is System.Text.Json.JsonException || ex is InvalidOperationException)
+        {
+            if (version == taxRequestVersion) taxError = $"Unable to calculate invoice tax: {ex.Message}";
+        }
+        finally
+        {
+            if (version == taxRequestVersion) isCalculatingTax = false;
+        }
     }
 
     // ── DTOs ─────────────────────────────────────────────────────────────────
@@ -575,6 +776,9 @@ true
     {
         public int Id { get; set; }
         public string? No { get; set; }
+        public decimal Amount { get; set; }
+        public decimal? TaxAmount { get; set; }
+        public decimal Shipping { get; set; }
         public int VendorId { get; set; }
         public DateTime InvoiceDate { get; set; }
         public decimal AmountPaid { get; set; }
@@ -591,6 +795,8 @@ true
     public class PurchaseInvoiceLineDto
     {
         public int Id { get; set; }
+        public int? PurchaseOrderLineId { get; set; }
+        public int? MeasurementId { get; set; }
         public int? ItemId { get; set; }
         public int? TaxGroupId { get; set; }
         public decimal? Quantity { get; set; }
@@ -599,8 +805,10 @@ true
     }
 
     public class VendorDto { public int Id { get; set; } public string? Name { get; set; } }
+    public class TaxResult { public decimal Amount { get; set; } }
     public class ItemDto { public int Id { get; set; } public string? Description { get; set; } }
     public class TaxGroupDto { public int Id { get; set; } public string? Description { get; set; } }
+    public class MeasurementDto { public int Id { get; set; } public string? Description { get; set; } }
     public class PurchaseOrderDto
     {
         public int Id { get; set; }
@@ -610,5 +818,16 @@ true
             get;
             set;
         }
+        public List<PurchaseOrderLineDto> PurchaseOrderLines { get; set; } = new();
+    }
+    public class PurchaseOrderLineDto
+    {
+        public int Id { get; set; }
+        public int? ItemId { get; set; }
+        public int? MeasurementId { get; set; }
+        public int? TaxGroupId { get; set; }
+        public decimal? RemainingQtyToInvoice { get; set; }
+        public decimal? Amount { get; set; }
+        public decimal? Discount { get; set; }
     }
 }

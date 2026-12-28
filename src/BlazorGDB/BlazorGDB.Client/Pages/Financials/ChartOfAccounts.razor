@@ -170,15 +170,23 @@ else
     {
         if (firstRender && !jsInteropCalled)
         {
-            await JSRuntime.InvokeVoidAsync(
-                "console.log", 
-                $"accounts: {accounts}\n",
-                $"url: {url}\n",
-                $"getError: {getError}\n",
-                $"error: {error}\n"
-           );
-            //await JSRuntime.InvokeVoidAsync("getError", getError);
-            jsInteropCalled = true; // Ensure this block runs only once
+            try
+            {
+                await JSRuntime.InvokeVoidAsync(
+                    "console.log",
+                    $"accounts: {accounts}\n",
+                    $"url: {url}\n",
+                    $"getError: {getError}\n",
+                    $"error: {error}\n"
+                );
+                //await JSRuntime.InvokeVoidAsync("getError", getError);
+                jsInteropCalled = true; // Ensure this block runs only once
+            }
+            catch (JSException ex)
+            {
+                Console.Error.WriteLine($"Unable to log accounts in the browser: {ex.Message}");
+                throw;
+            }
         }
     }
 }

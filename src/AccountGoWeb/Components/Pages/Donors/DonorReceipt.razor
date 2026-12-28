@@ -164,6 +164,14 @@
 
     private async Task PrintAsync()
     {
-        await JS.InvokeVoidAsync("window.print");
+        try
+        {
+            await JS.InvokeVoidAsync("window.print");
+        }
+        catch (JSException ex)
+        {
+            Console.Error.WriteLine($"Unable to print the donation receipt: {ex.Message}");
+            throw;
+        }
     }
 }

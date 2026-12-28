@@ -1,87 +1,67 @@
-using Xunit;
-using Infrastructure.AssemblyLoader;
-using Infrastructure.Module;
-using Infrastructure.Extensions;
 using System;
-using System.Reflection;
 using System.IO;
-using System.Linq;
-using Microsoft.Extensions.DependencyInjection;
 using Infrastructure;
+using Infrastructure.AssemblyLoader;
+using Infrastructure.Extensions;
+using Microsoft.Extensions.DependencyInjection;
+using SampleNetStandard20;
+using Xunit;
 
 namespace Module.Tests
 {
-    public class BasicModuleLoaderTests
+    public class BasicModuleLoaderTests : IDisposable
     {
-        [Fact]
-        public void LoadNetCoreApp21ModuleProject()
+        private readonly string previousRootPath;
+        private readonly string rootPath;
+
+        public BasicModuleLoaderTests()
         {
-            //Given
-            Constants.CodeBaseRootPath = GetExecutingDirectorybyAppDomain();
-            var path = Path.Combine(Constants.CodeBaseRootPath + "Modules" + "\\SampleNetStandard20\\Debug\\netstandard2.0\\", "SampleNetStandard20.dll");
-            var assembly = new CustomAssemblyLoadContext().LoadFromAssemblyPath(path);
-            var type = assembly.GetType("SampleNetStandard20.Class1");
-            //When
-            var method = type.GetMethod("GetString");
-            var returnValue = method.Invoke(null, null);
-            //Then
-            Assert.Equal("Hello, World!", returnValue);
+            previousRootPath = Constants.CodeBaseRootPath;
+            rootPath = Path.Combine(Path.GetTempPath(), "Module.Tests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(rootPath, "modules", "SampleNetStandard20"));
+            File.WriteAllText(
+                Path.Combine(rootPath, "modules.json"),
+                "[{\"name\":\"SampleNetStandard20\",\"version\":\"0.0.1\"}]");
+            Constants.CodeBaseRootPath = rootPath;
         }
 
         [Fact]
-        public void GetListOfModulesInJsonFile()
+        public void CreateContext_LoadsModuleWithSharedStartupContract()
         {
-            //Given
-            Constants.CodeBaseRootPath = GetExecutingDirectorybyAppDomain();
-            AssemblyLoaderManager loader = new AssemblyLoaderManager();
-            //When
-            var (modules, plugins) = loader.GetAssembliesToRegister();
-            //Then
-            Assert.NotEmpty(modules);
+            var (context, assembly, startup) = CustomAssemblyLoadContext.CreateContext<IStartup>(
+                typeof(Class1).Assembly.Location,
+                "SampleNetStandard20.Class1");
+
+            Assert.NotNull(context);
+            Assert.NotNull(startup);
+            Assert.Equal("Hello, World!", assembly.GetType("SampleNetStandard20.Class1")
+                .GetMethod("GetString").Invoke(null, null));
         }
 
         [Fact]
-        public void TestServiceCollection()
+        public void GetAssembliesToRegister_ReadsModuleManifest()
         {
-            //Given
-            Constants.CodeBaseRootPath = GetExecutingDirectorybyAppDomain();
+            var (modules, _) = new AssemblyLoaderManager().GetAssembliesToRegister();
+
+            Assert.Single(modules);
+        }
+
+        [Fact]
+        public void AddModulesToCollection_RegistersModuleStartup()
+        {
             var services = new ServiceCollection();
-            services.AddModulesToCollection(Constants.CodeBaseRootPath);
-            var sp = services.BuildServiceProvider();
-            var moduleInitializers = sp.GetServices<IStartup>();
-            foreach (var moduleInitializer in moduleInitializers)
+            services.AddModulesToCollection(rootPath);
+
+            using (var provider = services.BuildServiceProvider())
             {
-                moduleInitializer.ConfigureServices(services);
+                Assert.IsType<Class1>(Assert.Single(provider.GetServices<IStartup>()));
             }
-            //When
-            //Then
         }
 
-        [Fact]
-        public void PrintSolutionVariables()
+        public void Dispose()
         {
-            Console.WriteLine(GetAssemblyPathByCodeBase());
-            Console.WriteLine(GetExecutingDirectorybyAppDomain());
-            Console.WriteLine(GetExecutingDirectoryByAssemblyLocation());
-        }
-
-        private string GetAssemblyPathByCodeBase()
-        {
-            string codeBase = Assembly.GetExecutingAssembly().CodeBase;
-            UriBuilder uri = new UriBuilder(codeBase);
-            return Path.GetDirectoryName(Uri.UnescapeDataString(uri.Path)); // /Users/Marvs/source/accountgo/test/Module.Tests/bin/Debug/netcoreapp2.1
-        }
-
-        private string GetExecutingDirectorybyAppDomain()
-        {
-            string path = AppDomain.CurrentDomain.BaseDirectory;
-            return path; // /Users/Marvs/source/accountgo/test/Module.Tests/bin/Debug/netcoreapp2.1/
-        }
-
-        private string GetExecutingDirectoryByAssemblyLocation()
-        {
-            string path = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            return path; // /Users/Marvs/source/accountgo/test/Module.Tests/bin/Debug/netcoreapp2.1
+            Constants.CodeBaseRootPath = previousRootPath;
+            Directory.Delete(rootPath, true);
         }
     }
 }

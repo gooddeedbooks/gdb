@@ -1,0 +1,196 @@
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@using Dto.Reports
+@inject IHttpClientFactory ClientFactory
+@inject IConfiguration Config
+
+<PageTitle>@ReportTitle</PageTitle>
+
+<div class="card">
+    <div class="card-header"><strong>@ReportTitle</strong></div>
+    <div class="card-body">
+        @if (errorMessage != null)
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+        else if (entries == null)
+        {
+            <p><em>Loading report...</em></p>
+        }
+        else
+        {
+            <div class="row g-3 mb-3">
+                <div class="col-md-3">
+                    <label class="form-label" for="activity-entity">@EntityLabel</label>
+                    <select class="form-select" id="activity-entity" @bind="selectedEntity">
+                        <option value="0">All @EntityLabelPlural</option>
+                        @foreach (var entity in entries.GroupBy(entry => entry.EntityId).Select(group => group.First()).OrderBy(entry => entry.EntityName))
+                        {
+                            <option value="@entity.EntityId">@entity.EntityName</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="activity-from">From</label>
+                    <input class="form-control" id="activity-from" type="date" @bind="from" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="activity-to">To</label>
+                    <input class="form-control" id="activity-to" type="date" @bind="to" />
+                </div>
+            </div>
+            @if (ReportType == "bank")
+            {
+                <p class="text-muted">Shows general ledger activity for banks linked to a GL account. Reference is the ledger transaction number.</p>
+            }
+            else
+            {
+                <p class="text-muted">Shows posted invoices and payments. Invoice amounts come from their posted ledger entries.</p>
+            }
+            @if (ReportType == "customer" && (!from.HasValue || !to.HasValue || from.Value.Date <= to.Value.Date))
+            {
+                <p>
+                    <strong>@(to.HasValue ? $"Balance as of {to.Value:yyyy-MM-dd}" : "Balance (all dates)"):</strong>
+                    @FormatAmount(CustomerActivityBalance.Calculate(entries, selectedEntity == 0 ? (int?)null : selectedEntity, to))
+                </p>
+                <p class="text-muted">Balance includes transactions before the selected start date. It is unavailable if a posted ledger amount cannot be determined.</p>
+            }
+            @if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
+            {
+                <div class="alert alert-warning">The start date must be on or before the end date.</div>
+            }
+            else if (!FilteredEntries.Any())
+            {
+                <p>No transactions found for the selected filters.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>@EntityLabel</th>
+                                <th>Type</th>
+                                <th>Reference</th>
+                                @if (ReportType == "vendor")
+                                {
+                                    <th class="text-end">Outstanding</th>
+                                }
+                                else
+                                {
+                                    <th class="text-end">@(ReportType == "bank" ? "Debit" : "Invoice")</th>
+                                    <th class="text-end">@(ReportType == "bank" ? "Credit" : "Payment")</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var entry in FilteredEntries)
+                            {
+                                <tr>
+                                    <td>@entry.Date.ToString("yyyy-MM-dd")</td>
+                                    <td>@entry.EntityName</td>
+                                    <td>@entry.Type</td>
+                                    <td>@entry.Reference</td>
+                                    @if (ReportType == "vendor")
+                                    {
+                                        <td class="text-end">@FormatAmount(VendorOutstanding(entry))</td>
+                                    }
+                                    else
+                                    {
+                                        <td class="text-end">@FormatAmount(FirstAmount(entry))</td>
+                                        <td class="text-end">@FormatAmount(SecondAmount(entry))</td>
+                                    }
+                                </tr>
+                                @if (!string.IsNullOrEmpty(entry.Warning))
+                                {
+                                    <tr><td colspan="@(ReportType == "vendor" ? 5 : 6)" class="text-warning">@entry.Warning</td></tr>
+                                }
+                            }
+                        </tbody>
+                        @if (ReportType == "customer" || ReportType == "vendor")
+                        {
+                            <tfoot>
+                                <tr>
+                                    <th colspan="4" class="text-end">Total</th>
+                                    @if (ReportType == "vendor")
+                                    {
+                                        <th class="text-end">@FormatTotal(FilteredEntries.Select(VendorOutstanding))</th>
+                                    }
+                                    else
+                                    {
+                                        <th class="text-end">@FormatTotal(FilteredEntries.Select(entry => entry.Debit))</th>
+                                        <th class="text-end">@FormatTotal(FilteredEntries.Select(entry => entry.Credit))</th>
+                                    }
+                                </tr>
+                            </tfoot>
+                        }
+                    </table>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string ReportType { get; set; } = string.Empty;
+
+    private List<ActivityEntry>? entries;
+    private string? errorMessage;
+    private int selectedEntity;
+    private DateTime? from;
+    private DateTime? to;
+
+    private string EntityLabel => ReportType == "customer" ? "Customer" : ReportType == "vendor" ? "Vendor" : "Bank";
+    private string EntityLabelPlural => EntityLabel + "s";
+    private string ReportTitle => EntityLabel + " Report";
+    private IEnumerable<ActivityEntry> FilteredEntries => entries!.Where(entry =>
+        (selectedEntity == 0 || entry.EntityId == selectedEntity) &&
+        (!from.HasValue || entry.Date.Date >= from.Value.Date) &&
+        (!to.HasValue || entry.Date.Date <= to.Value.Date));
+
+    private decimal? FirstAmount(ActivityEntry entry) => entry.Debit;
+    private decimal? SecondAmount(ActivityEntry entry) => entry.Credit;
+    private static decimal? VendorOutstanding(ActivityEntry entry)
+    {
+        if (!entry.Credit.HasValue && !entry.Debit.HasValue)
+            return null;
+        return entry.Credit.GetValueOrDefault() - entry.Debit.GetValueOrDefault();
+    }
+    private static string FormatAmount(decimal? amount) => amount.HasValue ? amount.Value.ToString("N2") : "Unavailable";
+    private static string FormatTotal(IEnumerable<decimal?> amounts)
+    {
+        var values = amounts.ToList();
+        return values.Any(value => !value.HasValue)
+            ? "Unavailable"
+            : values.Sum(value => value.GetValueOrDefault()).ToString("N2");
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (ReportType != "customer" && ReportType != "vendor" && ReportType != "bank")
+        {
+            errorMessage = "Unknown report type.";
+            return;
+        }
+
+        var apiUrl = Config["ApiUrl"];
+        if (string.IsNullOrWhiteSpace(apiUrl))
+        {
+            errorMessage = "ApiUrl is not configured.";
+            return;
+        }
+
+        try
+        {
+            var client = ClientFactory.CreateClient();
+            entries = await client.GetFromJsonAsync<List<ActivityEntry>>($"{apiUrl}reports/{ReportType}-activity");
+            if (entries == null)
+                errorMessage = "The report returned no data.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is System.Text.Json.JsonException)
+        {
+            errorMessage = $"Unable to load the report: {ex.Message}";
+        }
+    }
+}

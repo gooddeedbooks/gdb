@@ -70,7 +70,7 @@ namespace Services.Dashboard
                 {
                     MoneyInBank = bankAccountIds.Sum(accountId => _financialService.GetAccount(accountId)?.Balance ?? 0m),
                     OutstandingReceivables = customers.Sum(c => c.Balance),
-                    TotalPayables = vendors.Sum(v => v.GetBalance()),
+                    TotalPayables = vendors.Sum(v => _purchasingService.GetVendorBalance(v)),
                     TotalAssets = balanceSheet
                         .Where(item => item.AccountClassId == (int)AccountClasses.Assets)
                         .Sum(item => item.Amount),
@@ -118,7 +118,7 @@ namespace Services.Dashboard
                     .Select(invoice => new
                     {
                         Invoice = invoice,
-                        Remaining = invoice.PurchaseInvoiceLines.Sum(line => line.Amount * line.Quantity) - invoice.AmountPaid()
+                        Remaining = _purchasingService.GetPurchaseInvoiceAmount(invoice) - invoice.AmountPaid()
                     })
                     .Where(x => x.Remaining > 0)
                     .OrderBy(x => x.Invoice.Date)

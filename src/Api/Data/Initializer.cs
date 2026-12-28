@@ -555,8 +555,10 @@ namespace Api.Data
             };
 
             vendor.AccountsPayableAccountId = _financialService.GetAccountByAccountCode("20110").Id;
+            vendor.VendorType = "Company";
             vendor.PurchaseAccountId = _financialService.GetAccountByAccountCode("50200").Id;
             vendor.PurchaseDiscountAccountId = _financialService.GetAccountByAccountCode("50400").Id;
+            vendor.TaxGroupId = _financialService.GetTaxGroups().FirstOrDefault(tg => tg.Description == "CA-ON - Ontario" && tg.IsActive)?.Id;
             vendor.Party = vendorParty;
 
             Core.Domain.Contact primaryContact = new Core.Domain.Contact
@@ -866,7 +868,7 @@ namespace Api.Data
                 currentYearStart.AddMonths(1).AddDays(2),
                 paymentTermId,
                 10,
-                purchasedItem.Cost ?? 40m);
+                (purchasedItem.Cost ?? 40m) * 10);
 
             var payableInvoice = SeedPurchaseInvoice(
                 secondaryVendor,
@@ -874,7 +876,7 @@ namespace Api.Data
                 currentYearStart.AddMonths(3).AddDays(3),
                 paymentTermId,
                 8,
-                (purchasedItem.Cost ?? 40m) + 8m);
+                ((purchasedItem.Cost ?? 40m) + 8m) * 8);
 
             SeedVendorPayment(
                 payableInvoice,
@@ -920,9 +922,11 @@ namespace Api.Data
         {
             var vendor = new Core.Domain.Purchases.Vendor
             {
+                VendorType = "Company",
                 AccountsPayableAccountId = _financialService.GetAccountByAccountCode("20110").Id,
                 PurchaseAccountId = _financialService.GetAccountByAccountCode("50200").Id,
                 PurchaseDiscountAccountId = _financialService.GetAccountByAccountCode("50400").Id,
+                TaxGroupId = _financialService.GetTaxGroups().FirstOrDefault(tg => tg.Description == "CA-ON - Ontario" && tg.IsActive)?.Id,
                 Party = new Core.Domain.Party
                 {
                     Name = name,
@@ -1000,6 +1004,7 @@ namespace Api.Data
             invoice.PurchaseInvoiceLines.Add(new Core.Domain.Purchases.PurchaseInvoiceLine
             {
                 ItemId = item.Id,
+                TaxGroupId = vendor.TaxGroupId,
                 Quantity = quantity,
                 Cost = amount,
                 Discount = 0m,

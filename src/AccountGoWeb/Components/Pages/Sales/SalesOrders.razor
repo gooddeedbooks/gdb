@@ -1,11 +1,11 @@
 ﻿@using SalesOrderDto = Dto.Sales.SalesOrder
 @inject HttpClient Http
 @inject NavigationManager Navigation
-<PageTitle>Sales Orders</PageTitle>
+<PageTitle>Sales Transactions</PageTitle>
 
 <div class="sales-orders-page">
     <div class="page-header">
-        <h1>Sales Orders</h1>
+        <h1>Sales Transactions</h1>
 
         @if (activeTab == OrdersTab)
         {
@@ -51,11 +51,24 @@
                 <span class="badge rounded-pill bg-danger ms-2" aria-label="@outstandingInvoiceCount outstanding invoices">@outstandingInvoiceCount</span>
             }
         </button>
+        <button type="button" role="tab" aria-selected="@(activeTab == PaymentsTab ? "true" : "false")"
+                class="btn btn-lg @(activeTab == PaymentsTab ? "btn-primary" : "btn-outline-primary")"
+                @onclick="() => SelectTab(PaymentsTab)">
+            <i class="fas fa-hand-holding-usd me-2" aria-hidden="true"></i>Customer Payments
+            @if (paymentCount > 0)
+            {
+                <span class="badge rounded-pill bg-success ms-2" aria-label="@paymentCount customer payments">@paymentCount</span>
+            }
+        </button>
     </div>
 
     @if (activeTab == InvoicesTab)
     {
         <SalesOrderInvoices />
+    }
+    else if (activeTab == PaymentsTab)
+    {
+        <CustomerPayments PaymentCountChanged="SetPaymentCount" />
     }
     else if (isLoading)
     {
@@ -128,12 +141,14 @@
 
     private const string OrdersTab = "orders";
     private const string InvoicesTab = "invoices";
+    private const string PaymentsTab = "payments";
 
-    // Selected tab; "?tab=invoices" opens the outstanding invoices list.
+    // "?tab=invoices" and "?tab=payments" open their respective sales views.
     private string activeTab = OrdersTab;
 
     // Number of unpaid invoices shown on the Outstanding Invoices button.
     private int outstandingInvoiceCount;
+    private int paymentCount;
 
     /// <summary>
     /// Runs once when the page is first created.
@@ -143,8 +158,13 @@
     {
         baseApiUrl = Environment.GetEnvironmentVariable("APIURL") ?? "http://localhost:8001/api/";
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(Navigation.ToAbsoluteUri(Navigation.Uri).Query);
-        if (query.TryGetValue("tab", out var tab) && string.Equals(tab.ToString(), InvoicesTab, StringComparison.OrdinalIgnoreCase))
-            activeTab = InvoicesTab;
+        if (query.TryGetValue("tab", out var tab))
+        {
+            if (string.Equals(tab.ToString(), InvoicesTab, StringComparison.OrdinalIgnoreCase))
+                activeTab = InvoicesTab;
+            else if (string.Equals(tab.ToString(), PaymentsTab, StringComparison.OrdinalIgnoreCase))
+                activeTab = PaymentsTab;
+        }
         await Task.WhenAll(LoadSalesOrders(), LoadOutstandingInvoiceCount());
     }
 
@@ -266,12 +286,23 @@
     }
 
     /// <summary>
-    /// Switches between the orders list and the outstanding invoices list.
+    /// Switches between sales orders, outstanding invoices, and customer payments.
     /// </summary>
     private void SelectTab(string tab)
     {
         activeTab = tab;
-        Navigation.NavigateTo(tab == InvoicesTab ? "/Sales/SalesOrders?tab=invoices" : "/Sales/SalesOrders", replace: true);
+        var target = tab == InvoicesTab
+            ? "/Sales/SalesOrders?tab=invoices"
+            : tab == PaymentsTab
+                ? "/Sales/SalesOrders?tab=payments"
+                : "/Sales/SalesOrders";
+        Navigation.NavigateTo(target, replace: true);
+    }
+
+    private Task SetPaymentCount(int count)
+    {
+        paymentCount = count;
+        return Task.CompletedTask;
     }
 
     private void CreateInvoice()

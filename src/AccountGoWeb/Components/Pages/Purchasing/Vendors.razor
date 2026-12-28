@@ -81,9 +81,6 @@
                                 <th @onclick="() => SortBy(nameof(Vendor.Contact))" class="cursor-pointer">
                                     Contact @GetSortIcon(nameof(Vendor.Contact))
                                 </th>
-                                <th @onclick="() => SortBy(nameof(Vendor.TaxGroup))" class="cursor-pointer">
-                                    Tax Group @GetSortIcon(nameof(Vendor.TaxGroup))
-                                </th>
                                 <th @onclick="() => SortBy(nameof(Vendor.Balance))" class="cursor-pointer">
                                     Balance @GetSortIcon(nameof(Vendor.Balance))
                                 </th>
@@ -105,7 +102,6 @@
                                     <td>@vendor.Name</td>
                                     <td>@vendor.Phone</td>
                                     <td>@vendor.Contact</td>
-                                    <td>@vendor.TaxGroup</td>
 
                                     <td class="text-right">@vendor.Balance.ToString("N2")</td>
                                 </tr>
@@ -221,10 +217,6 @@
             nameof(Vendor.Contact) => sortAscending
             ? vendors.OrderBy(v => v.Contact).ToList()
             : vendors.OrderByDescending(v => v.Contact).ToList(),
-
-            nameof(Vendor.TaxGroup) => sortAscending
-            ? vendors.OrderBy(v => v.TaxGroup).ToList()
-            : vendors.OrderByDescending(v => v.TaxGroup).ToList(),
 
             nameof(Vendor.Balance) => sortAscending
             ? vendors.OrderBy(v => v.Balance).ToList()

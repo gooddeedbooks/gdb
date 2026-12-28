@@ -4,9 +4,9 @@
 
 @using System.Text.Json
 @using System.Text.Json.Serialization
+@using System.Globalization
 @inject IHttpClientFactory ClientFactory
 @inject NavigationManager Navigation
-@inject IJSRuntime JSRuntime
 
 <style>
     .payment-form-row {
@@ -19,7 +19,7 @@
     }
 </style>
 
-<div class="row">
+<div class="row" inert="@showPaymentDialog">
     <div class="col-12">
         <div class="card">
             <div class="card-header">
@@ -78,8 +78,8 @@
                             <tbody>
                                 @foreach (var invoice in FilteredInvoices)
                                 {
-                                    <tr @onclick="() => SelectInvoice(invoice)" class="cursor-pointer @(selectedInvoice?.Id == invoice.Id ?"table-active bg-primary text-white" : "")">
-                                        <td><input type="checkbox" @bind="invoice.Selected" @onclick:stopPropagation="true" /></td>
+                                    <tr>
+                                        <td><input type="checkbox" @bind="invoice.Selected" /></td>
                                         <td>@invoice.InvoiceDate.ToString("dd-MM-yyyy")</td>
                                         <td>@invoice.VendorName</td>
                                         <td>@invoice.ReferenceNo</td>
@@ -88,11 +88,9 @@
                                         <td>0.00</td>
                                         <td>0.00</td>
                                         <td>
-                                            @if(invoice.Selected) {
-                                                @("$" + (invoice.Amount - invoice.AmountPaid).ToString("N2"))
-                                            } else {
-                                                @("$0.00")
-                                            }
+                                            <input type="number" class="form-control" min="0.01" max="@(invoice.Amount - invoice.AmountPaid)"
+                                                   step="0.01" @bind:get="FormatAmount(invoice.AmountToPay)" @bind:set="value => SetAmount(invoice, value)" disabled="@(!invoice.Selected || isPaying)"
+                                                   aria-label="Amount to pay for @invoice.ReferenceNo" />
                                         </td>
                                     </tr>
                                 }
@@ -103,38 +101,13 @@
                                     <td>@("$" + FilteredInvoices.Sum(i => i.Amount - i.AmountPaid).ToString("N2"))</td>
                                     <td>$0.00</td>
                                     <td>$0.00</td>
-                                    <td>@("$" + FilteredInvoices.Where(i => i.Selected).Sum(i => i.Amount - i.AmountPaid).ToString("N2"))</td>
+                                    <td>@("$" + FilteredInvoices.Where(i => i.Selected).Sum(i => i.AmountToPay ?? 0).ToString("N2"))</td>
                                 </tr>
                             </tfoot>
                         </table>
                     </div>
 
                     <button class="btn btn-secondary btn-sm mb-4 mt-2" @onclick="ClearSelections">Clear Selections</button>
-
-                    <div class="card mb-4">
-                        <div class="card-header">
-                            <strong>CREDIT INFORMATION FOR HIGHLIGHTED BILL</strong>
-                        </div>
-                        <div class="card-body">
-                            <div class="row">
-                                <div class="col-md-4">
-                                    <p><strong>Vendor:</strong> @(selectedInvoice?.VendorName ?? "")</p>
-                                    <p><strong>Bill Ref. No.:</strong> @(selectedInvoice?.ReferenceNo ?? "")</p>
-                                    <button class="btn btn-outline-secondary btn btn-sm-sm" disabled="@(selectedInvoice == null)">Go to Bill</button>
-                                </div>
-                                <div class="col-md-4">
-                                    <p><strong>Terms:</strong> </p>
-                                    <p><strong>Sugg. Discount:</strong> 0.00</p>
-                                    <button class="btn btn-outline-secondary btn btn-sm-sm" disabled>Set Discount</button>
-                                </div>
-                                <div class="col-md-4">
-                                    <p><strong>Number of Credits:</strong> 0</p>
-                                    <p><strong>Total Credits Available:</strong> 0.00</p>
-                                    <button class="btn btn-outline-secondary btn btn-sm-sm" disabled>Set Credits</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
 
                     <div class="card">
                         <div class="card-header">
@@ -168,7 +141,7 @@
                                 </div>
                             </div>
                             <div class="mt-3 text-right">
-                                <button class="btn btn-primary btn-sm" @onclick="PaySelectedBills">Pay Selected Bills</button>
+                                <button class="btn btn-primary btn-sm" @onclick="PaySelectedBills" disabled="@isPaying">Pay Selected Bills</button>
                                 <button class="btn btn-secondary btn-sm">Cancel</button>
                             </div>
                         </div>
@@ -179,13 +152,43 @@
     </div>
 </div>
 
+@if (showPaymentDialog)
+{
+    <div class="modal show d-block" tabindex="-1" role="dialog" aria-modal="true"
+         aria-labelledby="payment-dialog-title" aria-describedby="payment-dialog-body" @onkeydown="HandleDialogKeyDown">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="payment-dialog-title">@paymentDialogTitle</h5>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="ClosePaymentDialog"></button>
+                </div>
+                <div class="modal-body" id="payment-dialog-body">
+                    @foreach (var message in paymentDialogMessages)
+                    {
+                        <p>@message</p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" @ref="paymentDialogButton" @onclick="ClosePaymentDialog">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop show"></div>
+}
+
 @code {
     private List<PurchaseInvoiceViewModel>? purchaseInvoices;
     private List<BankDto> banks = new();
     private List<PaymentMethodDto> paymentMethods = new();
     
-    private PurchaseInvoiceViewModel? selectedInvoice;
     private bool getError;
+    private bool isPaying;
+    private bool showPaymentDialog;
+    private bool focusPaymentDialog;
+    private string paymentDialogTitle = string.Empty;
+    private List<string> paymentDialogMessages = new();
+    private ElementReference paymentDialogButton;
     private bool ShowAllBills = true;
     private DateTime DueDateFilter = DateTime.Today;
     
@@ -196,6 +199,36 @@
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusPaymentDialog)
+        {
+            focusPaymentDialog = false;
+            await paymentDialogButton.FocusAsync();
+        }
+    }
+
+    private void ShowPaymentDialog(string title, IEnumerable<string> messages)
+    {
+        paymentDialogTitle = title;
+        paymentDialogMessages = messages.ToList();
+        showPaymentDialog = true;
+        focusPaymentDialog = true;
+    }
+
+    private void ClosePaymentDialog()
+    {
+        showPaymentDialog = false;
+    }
+
+    private void HandleDialogKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            ClosePaymentDialog();
+        }
     }
 
     private IEnumerable<PurchaseInvoiceViewModel> FilteredInvoices =>
@@ -223,9 +256,22 @@
         }
     }
 
-    private void SelectInvoice(PurchaseInvoiceViewModel invoice)
+    private static string? FormatAmount(decimal? amount)
     {
-        selectedInvoice = invoice;
+        if (!amount.HasValue)
+        {
+            return null;
+        }
+
+        var format = decimal.Round(amount.Value, 2) == amount.Value ? "F2" : null;
+        return amount.Value.ToString(format, CultureInfo.InvariantCulture);
+    }
+
+    private static void SetAmount(PurchaseInvoiceViewModel invoice, string? value)
+    {
+        invoice.AmountToPay = decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var amount)
+            ? amount
+            : null;
     }
 
     private async Task LoadData()
@@ -255,6 +301,7 @@
                         InvoiceDate = i.InvoiceDate,
                         Amount = i.Amount,
                         AmountPaid = i.AmountPaid,
+                        AmountToPay = i.Amount - i.AmountPaid,
                         ReferenceNo = i.ReferenceNo,
                         Selected = false
                     }).ToList();
@@ -294,43 +341,83 @@
 
     private async Task PaySelectedBills()
     {
+        if (isPaying)
+        {
+            return;
+        }
+
         var selected = purchaseInvoices!.Where(i => i.Selected).ToList();
         if (!selected.Any())
         {
-            await JSRuntime.InvokeVoidAsync("alert", "Please select at least one bill to pay.");
+            ShowPaymentDialog("Payment", new[] { "Please select at least one bill to pay." });
             return;
         }
         if (PaymentAccountId == 0)
         {
-            await JSRuntime.InvokeVoidAsync("alert", "Please select an account.");
+            ShowPaymentDialog("Payment", new[] { "Please select an account." });
+            return;
+        }
+
+        var invalidInvoice = selected.FirstOrDefault(i =>
+            !i.AmountToPay.HasValue || i.AmountToPay <= 0 ||
+            i.AmountToPay > i.Amount - i.AmountPaid ||
+            decimal.Round(i.AmountToPay.Value, 2) != i.AmountToPay.Value);
+        if (invalidInvoice != null)
+        {
+            ShowPaymentDialog("Payment", new[] { $"Enter an amount greater than zero and no more than the amount due, with at most two decimal places, for bill {invalidInvoice.ReferenceNo}." });
             return;
         }
 
         string apiurl = System.Environment.GetEnvironmentVariable("APIURL") ?? "http://localhost:8001/api/";
         var client = ClientFactory.CreateClient();
+        var accountId = PaymentAccountId;
+        var paymentDate = PaymentDate;
+        var errors = new List<string>();
 
-        foreach (var invoice in selected)
+        isPaying = true;
+        try
         {
-            var paymentDto = new
+            foreach (var invoice in selected)
             {
-                InvoiceId = invoice.Id,
-                VendorId = invoice.VendorId,
-                AccountId = PaymentAccountId,
-                AmountToPay = invoice.Amount - invoice.AmountPaid,
-                Date = PaymentDate
-            };
+                var paymentDto = new
+                {
+                    InvoiceId = invoice.Id,
+                    VendorId = invoice.VendorId,
+                    AccountId = accountId,
+                    AmountToPay = invoice.AmountToPay!.Value,
+                    Date = paymentDate
+                };
 
-            var content = new StringContent(JsonSerializer.Serialize(paymentDto), System.Text.Encoding.UTF8, "application/json");
-            var response = await client.PostAsync($"{apiurl}purchasing/savepayment", content);
-            
-            if (!response.IsSuccessStatusCode)
+                using var content = new StringContent(JsonSerializer.Serialize(paymentDto), System.Text.Encoding.UTF8, "application/json");
+                using var response = await client.PostAsync($"{apiurl}purchasing/savepayment", content);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    errors.Add($"Failed to pay bill {invoice.ReferenceNo}: {await response.Content.ReadAsStringAsync()}");
+                }
+            }
+
+            await LoadData();
+            if (errors.Count == 0)
             {
-                await JSRuntime.InvokeVoidAsync("alert", $"Failed to pay bill {invoice.ReferenceNo}.");
+                ShowPaymentDialog("Payment completed", new[] { "Payment completed successfully." });
+            }
+            else
+            {
+                errors.Insert(0, $"{selected.Count - errors.Count} of {selected.Count} payments completed.");
+                ShowPaymentDialog("Payment incomplete", errors);
             }
         }
-        
-        await LoadData();
-        StateHasChanged();
+        catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
+        {
+            errors.Add("Unable to submit the payment. Reload the page to check which bills were paid before trying again.");
+            await LoadData();
+            ShowPaymentDialog("Payment incomplete", errors);
+        }
+        finally
+        {
+            isPaying = false;
+        }
     }
 
     public class PurchaseInvoiceViewModel
@@ -342,6 +429,7 @@
         public DateTime InvoiceDate { get; set; }
         public decimal Amount { get; set; }
         public decimal AmountPaid { get; set; }
+        public decimal? AmountToPay { get; set; }
         public string? ReferenceNo { get; set; }
         public bool Selected { get; set; }
     }

@@ -176,7 +176,7 @@ namespace Services.Financial
 
         public IEnumerable<TaxGroup> GetTaxGroups()
         {
-            var query = from f in _taxGroupRepo.Table
+            var query = from f in _taxGroupRepo.GetAllIncluding(taxGroup => taxGroup.TaxGroupTax)
                         select f;
             return query;
         }

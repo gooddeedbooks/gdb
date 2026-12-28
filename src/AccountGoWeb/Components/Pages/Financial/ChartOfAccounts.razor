@@ -728,7 +728,6 @@ else
                 }
 
                 errorMessage = $"Failed to save account ({response.StatusCode}): {detailedError}";
-                StateHasChanged(); // Update UI to show error message
             }
         }
         catch (Exception ex)
@@ -738,7 +737,6 @@ else
             {
                 errorMessage += $" ({ex.InnerException.Message})";
             }
-            StateHasChanged(); // Update UI to show error message
         }
     }
 
@@ -764,7 +762,6 @@ else
         if (selectedAccount == null)
         {
             errorMessage = "No account selected.";
-            StateHasChanged();
             return;
         }
 
@@ -791,13 +788,11 @@ else
             {
                 var errorContent = await response.Content.ReadAsStringAsync();
                 errorMessage = $"Failed to delete account: {response.StatusCode}. {errorContent}";
-                StateHasChanged(); // Update UI to show error message
             }
         }
         catch (Exception ex)
         {
             errorMessage = $"Error deleting account: {ex.Message}";
-            StateHasChanged(); // Update UI to show error message
         }
     }
 
